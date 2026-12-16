@@ -4,6 +4,7 @@ import { createAlarmServer } from "./alarm.js";
 import { CameraRegistry } from "./cameras.js";
 import { CameraManager } from "./manager.js";
 import { CameraStore } from "./store.js";
+import { importCameras } from "./import.js";
 import { createHomeKitCamera } from "./homekit.js";
 import { createWebServer } from "./web.js";
 import { scrub } from "./util.js";
@@ -44,6 +45,7 @@ const manager = new CameraManager({
   seed,
 });
 manager.start();
+if (process.env.CONFIG_DIR) importCameras(manager, process.env.CONFIG_DIR, log);
 log("info", `${manager.cameras.length} camera(s) configured`);
 
 const alarmServer = createAlarmServer({ port: alarmPort, onAlarm: (a) => registry.handleAlarm(a), log });
