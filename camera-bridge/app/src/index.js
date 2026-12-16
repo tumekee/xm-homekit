@@ -5,6 +5,7 @@ import { CameraRegistry } from "./cameras.js";
 import { CameraManager } from "./manager.js";
 import { CameraStore } from "./store.js";
 import { importCameras } from "./import.js";
+import { watchHaMotion } from "./ha-motion.js";
 import { createHomeKitCamera } from "./homekit.js";
 import { createWebServer } from "./web.js";
 import { scrub } from "./util.js";
@@ -47,6 +48,8 @@ const manager = new CameraManager({
 manager.start();
 if (process.env.CONFIG_DIR) importCameras(manager, process.env.CONFIG_DIR, log);
 log("info", `${manager.cameras.length} camera(s) configured`);
+
+watchHaMotion({ registry, token: process.env.SUPERVISOR_TOKEN, log });
 
 const alarmServer = createAlarmServer({ port: alarmPort, onAlarm: (a) => registry.handleAlarm(a), log });
 

@@ -1,5 +1,6 @@
 // Adds, edits and removes cameras while the app is running, and reports their status.
 import { maskUrl, validateCamera } from "./store.js";
+import { qrSvg } from "./qr.js";
 
 export class CameraManager {
   /** makeHomeKit(camera) must return { publish, setMotion, shutdown, destroy, status } */
@@ -49,6 +50,7 @@ export class CameraManager {
     };
     if (patch && "alarm_id" in patch && !patch.alarm_id) delete merged.alarm_id;
     if (patch && "pin" in patch && !patch.pin) delete merged.pin;
+    if (patch && "ha_entity" in patch && !patch.ha_entity) delete merged.ha_entity;
     const cam = validateCamera(merged, this.cameras.filter((c) => c !== old).map((c) => c.name));
     await this.hk.get(name)?.shutdown(); // stops it, but keeps its pairing
     this.cameras[this.cameras.indexOf(old)] = cam;
@@ -71,6 +73,14 @@ export class CameraManager {
     this.log("info", `${name}: removed`);
   }
 
+  /** The HomeKit pairing QR code for a camera, as SVG. */
+  qr(name) {
+    this.#find(name);
+    const uri = this.hk.get(name)?.setupURI?.();
+    if (!uri) throw new Error("No pairing code available yet.");
+    return qrSvg(uri);
+  }
+
   /** Pretend the camera sent a motion alarm, to check the whole chain (Home app notification, recording). */
   testMotion(name, ms = 12_000) {
     this.#find(name);
@@ -85,6 +95,7 @@ export class CameraManager {
     return {
       name: cam.name,
       alarm_id: cam.alarm_id ?? "",
+      ha_entity: cam.ha_entity ?? "",
       rtsp_url: maskUrl(cam.rtsp_url),
       live_url: maskUrl(cam.live_url),
       pin: cam.pin ?? "031-45-154",

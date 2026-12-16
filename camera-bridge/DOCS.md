@@ -16,6 +16,7 @@ Open **Cameras** in the Home Assistant sidebar. From there you can:
 
 - see each camera's status: added to the Home app, recording on, motion, people watching, last alarm
 - **add, edit and remove** cameras without restarting
+- scan a **QR code** to add a camera to the Home app (shown until the camera has been added)
 - **test motion** to check the whole chain without walking in front of the camera
 - see alarms from devices that aren't set up yet, with their ID, and use one for a new camera
 - read the settings and the recent log
@@ -35,7 +36,8 @@ Cameras are saved in the add-on's data folder, not in the Configuration tab.
 | Field | Meaning |
 | --- | --- |
 | Name | Shown in the Home app. Cannot be changed later (it is the HomeKit identity). |
-| Alarm ID | The ID the camera reports in its alarm (serial, IP or device name). |
+| Alarm ID | The ID the camera reports in its alarm (serial, IP or device name). For one channel of an NVR use `SERIAL#channel`. |
+| Home Assistant motion sensor | For cameras that send no alarm (e.g. Axis): an entity such as `binary_sensor.front_motion`. Motion is on while it is `on` or `Detected`. |
 | Main stream address | `rtsp://…` used for recording. |
 | Live view stream address | Optional lighter stream for live view. |
 | Pairing code | Optional, format `123-45-678` (default `031-45-154`). |

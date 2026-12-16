@@ -30,6 +30,7 @@ export const PAGE = `<!doctype html>
   input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
   .err { color: var(--bad); margin-top: 10px; min-height: 1.3em; font-size: 14px; }
+  .qrbox { margin-top: 10px; align-items: flex-start; } .qrbox img { background: #fff; padding: 6px; border-radius: 8px; }
   .empty { color: var(--muted); padding: 18px; text-align: center; }
 </style></head>
 <body><main>
@@ -45,7 +46,8 @@ export const PAGE = `<!doctype html>
   <div class="name" id="dlgTitle"></div>
   <label>Name (shown in the Home app)</label><input id="f_name" maxlength="60" required>
   <label>Alarm ID</label><input id="f_alarm_id" placeholder="what the camera reports, e.g. its serial">
-  <div class="hint">Leave empty for now to find it: trigger motion and look under "Unrecognised alarms".</div>
+  <div class="hint">Leave empty for now to find it: trigger motion and look under "Unrecognised alarms". For a camera behind an NVR use SERIAL#channel.</div>
+  <label>Or: Home Assistant motion sensor (for cameras that send no alarm, e.g. Axis)</label><input id="f_ha_entity" placeholder="binary_sensor.front_motion">
   <label>Main stream address (recording)</label><input id="f_rtsp_url" placeholder="rtsp://…">
   <div class="hint" id="h_rtsp"></div>
   <label>Live view stream address (optional, lighter)</label><input id="f_live_url" placeholder="rtsp://…">
@@ -86,9 +88,11 @@ function render(s) {
         badge(c.paired ? "In Home app" : "Not added to Home yet", c.paired ? "ok" : "warn"),
         badge(c.recording ? "Recording on" : "Recording off", c.recording ? "ok" : ""),
         c.liveViews ? badge(c.liveViews + " watching", "ok") : null),
-      h("div", { class: "meta" }, "Alarm ID: " + (c.alarm_id || "not set") + "  ·  Last alarm: " + ago(c.lastAlarm)),
+      h("div", { class: "meta" }, (c.ha_entity ? "Motion from Home Assistant sensor: " + c.ha_entity : "Alarm ID: " + (c.alarm_id || "not set")) + "  ·  Last motion: " + ago(c.lastAlarm)),
       h("div", { class: "meta" }, "Stream: " + c.rtsp_url + (c.live_url ? "  ·  Live: " + c.live_url : "")),
-      c.paired ? null : h("div", { class: "meta" }, "To add: Home app → Add Accessory → More options → enter code " + c.pin),
+      c.paired ? null : h("div", { class: "row qrbox" },
+        h("img", { src: base + "api/cameras/" + encodeURIComponent(c.name) + "/qr.svg", alt: "HomeKit pairing QR code", width: "150", height: "150" }),
+        h("div", { class: "meta grow" }, "To add it to Apple Home: open the Home app, tap + then Add Accessory, and scan this code. Or choose More options and enter " + c.pin + ".")),
       h("div", { class: "row", style: "margin-top:10px" },
         h("button", { onclick: () => act(() => api("POST", "api/cameras/" + encodeURIComponent(c.name) + "/test-motion")) }, "Test motion"),
         h("button", { onclick: () => openForm(c) }, "Edit"),
@@ -116,6 +120,7 @@ function openForm(cam, alarmId) {
   $("dlgTitle").textContent = cam ? "Edit " + cam.name : "Add camera";
   $("f_name").value = cam ? cam.name : ""; $("f_name").readOnly = !!cam;
   $("f_alarm_id").value = cam ? cam.alarm_id : alarmId || "";
+  $("f_ha_entity").value = cam ? cam.ha_entity : "";
   $("f_rtsp_url").value = ""; $("f_live_url").value = ""; $("f_pin").value = cam ? cam.pin : "";
   $("f_rtsp_url").required = !cam;
   $("h_rtsp").textContent = cam ? "Currently " + cam.rtsp_url + ". Leave blank to keep it." : "";
@@ -126,7 +131,7 @@ $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
+  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
   $("save").disabled = true;
   try {
     if (editing) await api("PUT", "api/cameras/" + encodeURIComponent(editing), body); else await api("POST", "api/cameras", body);

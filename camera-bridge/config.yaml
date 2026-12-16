@@ -1,5 +1,5 @@
 name: Camera HomeKit Bridge
-version: "0.3.0"
+version: "0.4.0"
 slug: camera_bridge
 description: Cameras in Apple Home with HomeKit Secure Video, triggered directly by the cameras' own alarm push (no Node-RED, MQTT or Scrypted)
 url: https://github.com/tumekee/xm-homekit
@@ -16,6 +16,8 @@ ingress: true
 ingress_port: 8099
 panel_icon: mdi:cctv
 panel_title: Cameras
+# Lets the app read Home Assistant motion sensors (used for cameras that send no alarm, e.g. Axis).
+homeassistant_api: true
 # The app's own config folder (shown at /config inside the app); used for import-cameras.json.
 map:
   - addon_config:rw

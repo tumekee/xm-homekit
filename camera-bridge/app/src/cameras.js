@@ -27,17 +27,19 @@ export class CameraRegistry extends EventEmitter {
   update(name, cam) {
     const c = this.cameras.find((x) => x.name === name);
     if (!c) return;
-    for (const k of ["alarm_id", "rtsp_url", "live_url", "pin"]) delete c[k];
+    for (const k of ["alarm_id", "ha_entity", "rtsp_url", "live_url", "pin"]) delete c[k];
     Object.assign(c, cam);
   }
 
   /** Handle one alarm from the TCP listener. */
-  handleAlarm({ id, status, event, from }) {
-    const cam = this.cameras.find((c) => c.alarm_id && c.alarm_id === id);
+  handleAlarm({ id, channel, status, event, from }) {
+    // A camera's alarm_id is either the device ("SERIAL") or one NVR channel ("SERIAL#2").
+    const key = channel === undefined ? id : `${id}#${channel}`;
+    const cam = this.cameras.find((c) => c.alarm_id && (c.alarm_id === key || c.alarm_id === id));
     if (!cam) {
-      const u = this.unknown.get(id);
-      this.unknown.set(id, { id, from, count: (u?.count ?? 0) + 1, last: Date.now() });
-      if (!u) this.log("info", `alarm from unconfigured device "${id}" (${from}); add alarm_id: ${id} to a camera to use it`);
+      const u = this.unknown.get(key);
+      this.unknown.set(key, { id: key, from, count: (u?.count ?? 0) + 1, last: Date.now() });
+      if (!u) this.log("info", `alarm from unconfigured device "${key}" (${from}); add alarm_id: ${key} to a camera to use it`);
       return;
     }
     cam.lastAlarm = Date.now();

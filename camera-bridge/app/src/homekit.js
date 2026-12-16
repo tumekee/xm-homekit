@@ -83,16 +83,21 @@ export function createHomeKitCamera({ camera, ffmpegPath, log }) {
   accessory.configureController(controller);
 
   const pincode = camera.pin || "031-45-154";
+  // Four letters/digits that, with the pairing code, go into the QR code. Stable, so the QR never changes.
+  const setupID = crypto.createHash("sha256").update(`setup:${name}`).digest().subarray(0, 4)
+    .reduce((s, b) => s + "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789"[b % 34], "");
   return {
     name,
     pincode,
     publish() {
-      accessory.publish({ username: usernameFor(name), pincode, category: Categories.IP_CAMERA });
+      accessory.publish({ username: usernameFor(name), pincode, setupID, category: Categories.IP_CAMERA });
       log("info", `${name}: published to HomeKit (pairing code ${pincode})`);
     },
     setMotion(active) {
       controller.motionService?.updateCharacteristic(Characteristic.MotionDetected, !!active);
     },
+    /** The text inside the HomeKit pairing QR code (valid once published). */
+    setupURI: () => accessory.setupURI(),
     status() {
       return {
         paired: !!accessory._accessoryInfo?.paired?.(),

@@ -59,7 +59,10 @@ export function normalizeAlarm(obj) {
   } else {
     return null;
   }
-  return { id: String(id), status, event: obj.Event || obj.Type || "Alarm" };
+  const alarm = { id: String(id), status, event: obj.Event || obj.Type || "Alarm" };
+  // An NVR reports which of its channels raised the alarm.
+  if (Number.isInteger(obj.Channel)) alarm.channel = obj.Channel;
+  return alarm;
 }
 
 /** Parse a whole text chunk: every alarm found in it. */

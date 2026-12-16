@@ -32,7 +32,7 @@ export function createWebServer({ manager, port, host = "127.0.0.1", allow = nul
   const send = (res, code, body, type = "application/json") => {
     res.writeHead(code, {
       "Content-Type": `${type}; charset=utf-8`,
-      "Cache-Control": "no-store",
+      "Cache-Control": type === "image/svg+xml" ? "private, max-age=3600" : "no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'",
     });
@@ -54,6 +54,8 @@ export function createWebServer({ manager, port, host = "127.0.0.1", allow = nul
       if (req.method === "GET" && path === "/api/state") {
         return send(res, 200, { ...manager.state(), info: info(), logs: logs() });
       }
+      const qr = req.method === "GET" && path.match(/^\/api\/cameras\/([^/]+)\/qr\.svg$/);
+      if (qr) return send(res, 200, manager.qr(decodeURIComponent(qr[1])), "image/svg+xml");
       // Changes must be JSON: a web page on another site cannot send that without our permission.
       if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) {
         return send(res, 415, { error: "Expected JSON." });
