@@ -1,5 +1,5 @@
-ARG BUILD_FROM
-FROM $BUILD_FROM
+# Home Assistant's build system no longer supplies a base image, so it is named here.
+FROM ghcr.io/home-assistant/base:latest
 
 RUN apk add --no-cache nodejs npm ffmpeg
 
