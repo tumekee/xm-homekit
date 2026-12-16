@@ -1,0 +1,17 @@
+{
+  "name": "camera-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Camera alarm receiver and HomeKit Secure Video bridge for Home Assistant",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "hap-nodejs": "^0.14.3"
+  }
+}

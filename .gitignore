@@ -1,0 +1,7 @@
+node_modules/
+tools/
+*.log
+.env
+# dev/ is local test tooling (its config holds a camera password hash); data/ holds HomeKit pairing keys
+dev/
+data/
