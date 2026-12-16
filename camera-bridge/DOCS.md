@@ -16,6 +16,7 @@ Open **Cameras** in the Home Assistant sidebar. From there you can:
 
 - see each camera's status: added to the Home app, recording on, motion, people watching, last alarm
 - **add, edit and remove** cameras without restarting
+- **watch live video** of any camera with the Watch button (lower quality than the Home app, only runs while open)
 - scan a **QR code** to add a camera to the Home app (shown until the camera has been added)
 - **test motion** to check the whole chain without walking in front of the camera
 - see alarms from devices that aren't set up yet, with their ID, and use one for a new camera

@@ -73,6 +73,12 @@ export class CameraManager {
     this.log("info", `${name}: removed`);
   }
 
+  /** The stream address to show a camera on the web page (never sent to the browser). */
+  viewUrl(name) {
+    const cam = this.#find(name);
+    return cam.live_url || cam.rtsp_url;
+  }
+
   /** The HomeKit pairing QR code for a camera, as SVG. */
   qr(name) {
     this.#find(name);

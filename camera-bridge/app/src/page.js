@@ -42,6 +42,11 @@ export const PAGE = `<!doctype html>
     <p class="hint">Alarm port and log level are changed in the add-on's Configuration tab.</p></div>
   <h2>Log</h2><pre id="log"></pre>
 </main>
+<dialog id="viewer" style="width:min(1000px,96vw)">
+  <div class="row"><div class="name grow" id="vTitle"></div><button id="vClose">Close</button></div>
+  <img id="vImg" alt="Live video" style="width:100%;margin-top:10px;border-radius:8px;background:#000;min-height:200px">
+  <div class="hint">Live view for checking the camera. Video is lower quality than in the Home app, and stops when you close this.</div>
+</dialog>
 <dialog id="dlg"><form method="dialog" id="form">
   <div class="name" id="dlgTitle"></div>
   <label>Name (shown in the Home app)</label><input id="f_name" maxlength="60" required>
@@ -94,6 +99,7 @@ function render(s) {
         h("img", { src: base + "api/cameras/" + encodeURIComponent(c.name) + "/qr.svg", alt: "HomeKit pairing QR code", width: "150", height: "150" }),
         h("div", { class: "meta grow" }, "To add it to Apple Home: open the Home app, tap + then Add Accessory, and scan this code. Or choose More options and enter " + c.pin + ".")),
       h("div", { class: "row", style: "margin-top:10px" },
+        h("button", { class: "primary", onclick: () => watch(c) }, "Watch"),
         h("button", { onclick: () => act(() => api("POST", "api/cameras/" + encodeURIComponent(c.name) + "/test-motion")) }, "Test motion"),
         h("button", { onclick: () => openForm(c) }, "Edit"),
         h("button", { class: "danger", onclick: () => remove(c) }, "Remove"))));
@@ -127,6 +133,14 @@ function openForm(cam, alarmId) {
   $("err").textContent = "";
   $("dlg").showModal();
 }
+function watch(c) {
+  $("vTitle").textContent = c.name;
+  $("vImg").src = base + "api/cameras/" + encodeURIComponent(c.name) + "/stream.mjpg";
+  $("viewer").showModal();
+}
+function stopWatching() { $("vImg").removeAttribute("src"); $("viewer").close(); } // dropping the picture ends the stream
+$("vClose").onclick = stopWatching;
+$("viewer").addEventListener("cancel", () => $("vImg").removeAttribute("src"));
 $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
 $("form").addEventListener("submit", async (ev) => {

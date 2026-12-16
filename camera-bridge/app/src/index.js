@@ -62,6 +62,7 @@ const webServer = createWebServer({
   info: () => ({ version: VERSION, alarmPort, logLevel: process.env.LOG_LEVEL || "info", ffmpeg: ffmpegPath, dataDir, uptime: (Date.now() - started) / 1000 }),
   logs: () => recent,
   log,
+  ffmpegPath,
 });
 
 let closing = false;

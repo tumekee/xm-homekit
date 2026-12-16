@@ -2,6 +2,7 @@
 // Home Assistant checks the user's login first ("ingress"), so this only accepts its gateway.
 import http from "node:http";
 import { PAGE } from "./page.js";
+import { serveMjpeg } from "./mjpeg.js";
 
 const MAX_BODY = 16 * 1024;
 
@@ -27,7 +28,7 @@ function readJson(req) {
   });
 }
 
-export function createWebServer({ manager, port, host = "127.0.0.1", allow = null, info, logs, log }) {
+export function createWebServer({ manager, port, host = "127.0.0.1", allow = null, info, logs, log, ffmpegPath = "ffmpeg" }) {
   const warned = new Set();
   const send = (res, code, body, type = "application/json") => {
     res.writeHead(code, {
@@ -53,6 +54,11 @@ export function createWebServer({ manager, port, host = "127.0.0.1", allow = nul
       if (req.method === "GET" && (path === "/" || path === "/index.html")) return send(res, 200, PAGE, "text/html");
       if (req.method === "GET" && path === "/api/state") {
         return send(res, 200, { ...manager.state(), info: info(), logs: logs() });
+      }
+      const watch = req.method === "GET" && path.match(/^\/api\/cameras\/([^/]+)\/stream\.mjpg$/);
+      if (watch) {
+        const name = decodeURIComponent(watch[1]);
+        return serveMjpeg({ req, res, url: manager.viewUrl(name), ffmpegPath, name, log });
       }
       const qr = req.method === "GET" && path.match(/^\/api\/cameras\/([^/]+)\/qr\.svg$/);
       if (qr) return send(res, 200, manager.qr(decodeURIComponent(qr[1])), "image/svg+xml");
