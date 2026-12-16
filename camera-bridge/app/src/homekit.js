@@ -93,10 +93,24 @@ export function createHomeKitCamera({ camera, ffmpegPath, log }) {
     setMotion(active) {
       controller.motionService?.updateCharacteristic(Characteristic.MotionDetected, !!active);
     },
+    status() {
+      return {
+        paired: !!accessory._accessoryInfo?.paired?.(),
+        recording: recording.active,
+        liveViews: streaming.running.size,
+      };
+    },
+    /** Stop, but keep the HomeKit pairing (used on restart and when settings change). */
     async shutdown() {
       streaming.shutdown();
       recording.shutdown();
       await accessory.unpublish();
+    },
+    /** Stop and forget the pairing (used when a camera is removed). */
+    async destroy() {
+      streaming.shutdown();
+      recording.shutdown();
+      await accessory.destroy();
     },
   };
 }

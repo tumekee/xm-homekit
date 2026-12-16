@@ -1,5 +1,5 @@
 name: Camera HomeKit Bridge
-version: "0.1.0"
+version: "0.2.0"
 slug: camera_bridge
 description: Cameras in Apple Home with HomeKit Secure Video, triggered directly by the cameras' own alarm push (no Node-RED, MQTT or Scrypted)
 url: https://github.com/OWNER/xm-homekit
@@ -11,24 +11,14 @@ startup: application
 boot: auto
 # HomeKit discovery (mDNS) and the cameras' alarm push both need the host network.
 host_network: true
-# Lets the app read Home Assistant sensors, e.g. the Axis camera's motion sensor.
-homeassistant_api: true
+# Settings page in the Home Assistant sidebar (protected by the normal Home Assistant login).
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:cctv
+panel_title: Cameras
 options:
   alarm_port: 15002
   log_level: info
-  cameras: []
 schema:
   alarm_port: port
   log_level: list(debug|info|warning)
-  cameras:
-    - name: str
-      # What the camera reports in its alarm push (SerialID, IP or DeviceName).
-      alarm_id: str?
-      # Or, for cameras with no alarm push (Axis): a Home Assistant sensor to watch.
-      ha_entity: str?
-      # Main stream: used for HomeKit Secure Video recording.
-      rtsp_url: str
-      # Optional lighter stream for live view (defaults to rtsp_url).
-      live_url: str?
-      # Optional HomeKit pairing code, format 123-45-678.
-      pin: str?

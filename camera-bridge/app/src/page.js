@@ -1,0 +1,139 @@
+// The settings page itself (HTML + a little script). Built with DOM calls, never innerHTML,
+// so camera names and log lines can't inject markup.
+export const PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cameras</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --text:#1c1e21; --muted:#6b7280; --line:#e2e5ea; --accent:#2563eb; --ok:#15803d; --warn:#b45309; --bad:#b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14161a; --card:#1e2127; --text:#e8eaed; --muted:#9aa3b2; --line:#303540; --accent:#60a5fa; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 880px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 28px 0 10px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grow { flex: 1; }
+  .name { font-weight: 600; font-size: 16px; }
+  .badge { font-size: 12px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.ok { color: var(--ok); border-color: var(--ok); } .badge.warn { color: var(--warn); border-color: var(--warn); } .badge.bad { color: var(--bad); border-color: var(--bad); }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 6px; word-break: break-all; }
+  button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--accent); } button.primary { background: var(--accent); border-color: var(--accent); color: #fff; } button.danger:hover { border-color: var(--bad); color: var(--bad); }
+  table { width:100%; border-collapse: collapse; font-size: 14px; } td, th { text-align:left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  dl { display:grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font-size: 14px; } dt { color: var(--muted); } dd { margin: 0; word-break: break-all; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; margin: 0; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); width: min(520px, 94vw); padding: 18px; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  label { display:block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .err { color: var(--bad); margin-top: 10px; min-height: 1.3em; font-size: 14px; }
+  .empty { color: var(--muted); padding: 18px; text-align: center; }
+</style></head>
+<body><main>
+  <div class="row"><div class="grow"><h1>Cameras in Apple Home</h1><p class="sub" id="sub">Loading…</p></div>
+  <button class="primary" id="add">Add camera</button></div>
+  <div id="cameras"></div>
+  <h2>Unrecognised alarms</h2><div class="card" id="unknown"></div>
+  <h2>Settings</h2><div class="card"><dl id="info"></dl>
+    <p class="hint">Alarm port and log level are changed in the add-on's Configuration tab.</p></div>
+  <h2>Log</h2><pre id="log"></pre>
+</main>
+<dialog id="dlg"><form method="dialog" id="form">
+  <div class="name" id="dlgTitle"></div>
+  <label>Name (shown in the Home app)</label><input id="f_name" maxlength="60" required>
+  <label>Alarm ID</label><input id="f_alarm_id" placeholder="what the camera reports, e.g. its serial">
+  <div class="hint">Leave empty for now to find it: trigger motion and look under "Unrecognised alarms".</div>
+  <label>Main stream address (recording)</label><input id="f_rtsp_url" placeholder="rtsp://…">
+  <div class="hint" id="h_rtsp"></div>
+  <label>Live view stream address (optional, lighter)</label><input id="f_live_url" placeholder="rtsp://…">
+  <label>Pairing code (optional)</label><input id="f_pin" placeholder="031-45-154">
+  <div class="err" id="err"></div>
+  <div class="row" style="margin-top:8px"><span class="grow"></span><button type="button" id="cancel">Cancel</button><button class="primary" id="save" type="submit">Save</button></div>
+</form></dialog>
+<script>
+const base = location.pathname.endsWith("/") ? location.pathname : location.pathname + "/";
+const $ = (id) => document.getElementById(id);
+const h = (tag, attrs, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) k === "class" ? (e.className = v) : k.startsWith("on") ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v);
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+};
+async function api(method, path, body) {
+  const r = await fetch(base + path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const ago = (t) => { if (!t) return "never"; const s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + " s ago" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
+const badge = (text, cls) => h("span", { class: "badge " + (cls || "") }, text);
+
+let editing = null; // camera name being edited, or null when adding
+let cameras = [];
+
+function render(s) {
+  cameras = s.cameras;
+  $("sub").textContent = s.cameras.length ? s.cameras.length + " camera" + (s.cameras.length > 1 ? "s" : "") + " published to HomeKit" : "No cameras yet";
+  const box = $("cameras"); box.replaceChildren();
+  if (!s.cameras.length) box.append(h("div", { class: "card empty" }, "No cameras yet. Press “Add camera”."));
+  for (const c of s.cameras) {
+    box.append(h("div", { class: "card" },
+      h("div", { class: "row" }, h("span", { class: "name grow" }, c.name),
+        c.motion ? badge("Motion", "warn") : null,
+        badge(c.paired ? "In Home app" : "Not added to Home yet", c.paired ? "ok" : "warn"),
+        badge(c.recording ? "Recording on" : "Recording off", c.recording ? "ok" : ""),
+        c.liveViews ? badge(c.liveViews + " watching", "ok") : null),
+      h("div", { class: "meta" }, "Alarm ID: " + (c.alarm_id || "not set") + "  ·  Last alarm: " + ago(c.lastAlarm)),
+      h("div", { class: "meta" }, "Stream: " + c.rtsp_url + (c.live_url ? "  ·  Live: " + c.live_url : "")),
+      c.paired ? null : h("div", { class: "meta" }, "To add: Home app → Add Accessory → More options → enter code " + c.pin),
+      h("div", { class: "row", style: "margin-top:10px" },
+        h("button", { onclick: () => act(() => api("POST", "api/cameras/" + encodeURIComponent(c.name) + "/test-motion")) }, "Test motion"),
+        h("button", { onclick: () => openForm(c) }, "Edit"),
+        h("button", { class: "danger", onclick: () => remove(c) }, "Remove"))));
+  }
+  const u = $("unknown"); u.replaceChildren();
+  if (!s.unknownAlarms.length) u.append(h("div", { class: "hint" }, "None. When a camera that isn't set up sends an alarm, its ID shows here."));
+  else u.append(h("table", {}, h("tr", {}, h("th", {}, "Alarm ID"), h("th", {}, "From"), h("th", {}, "Count"), h("th", {}, "Last"), h("th", {})),
+    s.unknownAlarms.map((a) => h("tr", {}, h("td", {}, a.id), h("td", {}, a.from), h("td", {}, a.count), h("td", {}, ago(a.last)),
+      h("td", {}, h("button", { onclick: () => openForm(null, a.id) }, "Use for new camera"))))));
+  const i = s.info, dl = $("info"); dl.replaceChildren();
+  for (const [k, v] of [["Version", i.version], ["Alarm port", i.alarmPort], ["Log level", i.logLevel], ["ffmpeg", i.ffmpeg], ["Data folder", i.dataDir], ["Running for", Math.round(i.uptime / 60) + " min"]]) dl.append(h("dt", {}, k), h("dd", {}, String(v)));
+  const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.textContent = s.logs.join("\\n"); if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+async function refresh() { try { render(await api("GET", "api/state")); } catch (e) { $("sub").textContent = "Cannot reach the add-on: " + e.message; } }
+async function act(fn) { try { await fn(); } catch (e) { alert(e.message); } refresh(); }
+function remove(c) {
+  if (confirm("Remove “" + c.name + "”?\\n\\nIt will also need removing from the Home app, and its HomeKit pairing is forgotten.")) act(() => api("DELETE", "api/cameras/" + encodeURIComponent(c.name)));
+}
+
+function openForm(cam, alarmId) {
+  editing = cam ? cam.name : null;
+  $("dlgTitle").textContent = cam ? "Edit " + cam.name : "Add camera";
+  $("f_name").value = cam ? cam.name : ""; $("f_name").readOnly = !!cam;
+  $("f_alarm_id").value = cam ? cam.alarm_id : alarmId || "";
+  $("f_rtsp_url").value = ""; $("f_live_url").value = ""; $("f_pin").value = cam ? cam.pin : "";
+  $("f_rtsp_url").required = !cam;
+  $("h_rtsp").textContent = cam ? "Currently " + cam.rtsp_url + ". Leave blank to keep it." : "";
+  $("err").textContent = "";
+  $("dlg").showModal();
+}
+$("add").onclick = () => openForm(null);
+$("cancel").onclick = () => $("dlg").close();
+$("form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
+  $("save").disabled = true;
+  try {
+    if (editing) await api("PUT", "api/cameras/" + encodeURIComponent(editing), body); else await api("POST", "api/cameras", body);
+    $("dlg").close(); refresh();
+  } catch (e) { $("err").textContent = e.message; }
+  $("save").disabled = false;
+});
+
+refresh(); setInterval(() => { if (!$("dlg").open) refresh(); }, 3000);
+</script></body></html>`;

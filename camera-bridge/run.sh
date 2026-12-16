@@ -2,8 +2,11 @@
 
 export ALARM_PORT="$(bashio::config 'alarm_port')"
 export LOG_LEVEL="$(bashio::config 'log_level')"
-export CAMERAS_JSON="$(bashio::config 'cameras')"
-export DATA_DIR=/data   # HomeKit pairing keys survive restarts and updates here
-# SUPERVISOR_TOKEN is already in the environment (homeassistant_api: true).
+export DATA_DIR=/data   # cameras and HomeKit pairing keys survive restarts and updates here
+
+# Settings page: only Home Assistant's ingress gateway may talk to it.
+export WEB_HOST=0.0.0.0
+export WEB_PORT=8099
+export INGRESS_ALLOW=172.30.32.2
 
 exec node /app/src/index.js

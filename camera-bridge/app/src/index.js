@@ -2,43 +2,62 @@ import { readFileSync } from "node:fs";
 import hap from "hap-nodejs";
 import { createAlarmServer } from "./alarm.js";
 import { CameraRegistry } from "./cameras.js";
+import { CameraManager } from "./manager.js";
+import { CameraStore } from "./store.js";
 import { createHomeKitCamera } from "./homekit.js";
+import { createWebServer } from "./web.js";
+import { scrub } from "./util.js";
 
+const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const LEVELS = { debug: 0, info: 1, warning: 2 };
 const minLevel = LEVELS[process.env.LOG_LEVEL] ?? LEVELS.info;
+const recent = []; // last log lines, shown on the settings page
 const log = (level, msg) => {
-  if ((LEVELS[level] ?? 1) >= minLevel) console.log(`${new Date().toISOString()} [${level}] ${msg}`);
+  if ((LEVELS[level] ?? 1) < minLevel) return;
+  const line = scrub(`${new Date().toISOString()} [${level}] ${msg}`);
+  console.log(line);
+  recent.push(line);
+  if (recent.length > 200) recent.shift();
 };
 
-let cameras = [];
-try {
-  // CAMERAS_FILE is for testing on a PC; the add-on passes CAMERAS_JSON.
-  const text = process.env.CAMERAS_FILE ? readFileSync(process.env.CAMERAS_FILE, "utf8") : process.env.CAMERAS_JSON;
-  cameras = JSON.parse(text || "[]");
-} catch (e) {
-  log("warning", `could not read cameras config: ${e.message}`);
-}
-log("info", `${cameras.length} camera(s) configured`);
-
-// HomeKit pairing keys live here: keep this folder, or every camera must be re-added in the Home app.
-hap.HAPStorage.setCustomStoragePath(process.env.DATA_DIR || "./data");
+const dataDir = process.env.DATA_DIR || "./data";
 const ffmpegPath = process.env.FFMPEG_PATH || "ffmpeg";
+const alarmPort = Number(process.env.ALARM_PORT || 15002);
 
-const registry = new CameraRegistry(cameras, log);
-const homekit = new Map();
-for (const cam of cameras) {
-  if (!cam.rtsp_url) {
-    log("warning", `${cam.name}: no rtsp_url, skipping HomeKit`);
-    continue;
-  }
-  const hk = createHomeKitCamera({ camera: cam, ffmpegPath, log });
-  hk.publish();
-  homekit.set(cam.name, hk);
+// HomeKit pairing keys live in this folder: keep it, or every camera must be re-added in the Home app.
+hap.HAPStorage.setCustomStoragePath(dataDir);
+
+// First start only: CAMERAS_FILE (used when testing on a PC) can supply the starting cameras.
+let seed = [];
+try {
+  if (process.env.CAMERAS_FILE) seed = JSON.parse(readFileSync(process.env.CAMERAS_FILE, "utf8"));
+} catch (e) {
+  log("warning", `could not read CAMERAS_FILE: ${e.message}`);
 }
-registry.on("motion", (cam, active) => homekit.get(cam.name)?.setMotion(active));
 
-const port = Number(process.env.ALARM_PORT || 15002);
-const server = createAlarmServer({ port, onAlarm: (a) => registry.handleAlarm(a), log });
+const registry = new CameraRegistry([], log);
+const manager = new CameraManager({
+  store: new CameraStore(dataDir),
+  registry,
+  makeHomeKit: (cam) => createHomeKitCamera({ camera: cam, ffmpegPath, log }),
+  log,
+  seed,
+});
+manager.start();
+log("info", `${manager.cameras.length} camera(s) configured`);
+
+const alarmServer = createAlarmServer({ port: alarmPort, onAlarm: (a) => registry.handleAlarm(a), log });
+
+const started = Date.now();
+const webServer = createWebServer({
+  manager,
+  port: Number(process.env.WEB_PORT || 8099),
+  host: process.env.WEB_HOST || "127.0.0.1",
+  allow: process.env.INGRESS_ALLOW ? process.env.INGRESS_ALLOW.split(",") : null,
+  info: () => ({ version: VERSION, alarmPort, logLevel: process.env.LOG_LEVEL || "info", ffmpeg: ffmpegPath, dataDir, uptime: (Date.now() - started) / 1000 }),
+  logs: () => recent,
+  log,
+});
 
 let closing = false;
 for (const sig of ["SIGTERM", "SIGINT"]) {
@@ -46,8 +65,9 @@ for (const sig of ["SIGTERM", "SIGINT"]) {
     if (closing) return;
     closing = true;
     log("info", `${sig}: shutting down`);
-    server.close();
-    await Promise.allSettled([...homekit.values()].map((h) => h.shutdown()));
+    alarmServer.close();
+    webServer.close();
+    await Promise.allSettled([...manager.hk.values()].map((h) => h.shutdown()));
     process.exit(0);
   });
 }
