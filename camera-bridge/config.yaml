@@ -2,7 +2,7 @@ name: Camera HomeKit Bridge
 version: "0.2.0"
 slug: camera_bridge
 description: Cameras in Apple Home with HomeKit Secure Video, triggered directly by the cameras' own alarm push (no Node-RED, MQTT or Scrypted)
-url: https://github.com/OWNER/xm-homekit
+url: https://github.com/tumekee/xm-homekit
 arch:
   - amd64
   - aarch64
