@@ -71,3 +71,22 @@ test("a refusal by Home Assistant points to the manual steps", async () => {
 test("no token means a clear message", async () => {
   await assert.rejects(addMjpegCamera({ ...args("http://x"), token: "" }), /no Home Assistant access token/);
 });
+
+import { removeMjpegCamera } from "../src/ha-camera.js";
+
+test("removing deletes only this app's matching camera entries", async () => {
+  const deleted = [];
+  const entries = [
+    { entry_id: "a1", domain: "mjpeg", title: "Cat feeder" },
+    { entry_id: "b2", domain: "mjpeg", title: "Other" },
+    { entry_id: "c3", domain: "generic", title: "Cat feeder" },
+  ];
+  const fetchFn = async (url, opt) => {
+    const path = new URL(url).pathname;
+    if (opt.method === "DELETE") deleted.push(path);
+    return { ok: true, status: 200, text: async () => (opt.method === "GET" ? JSON.stringify(entries) : "{}") };
+  };
+  assert.equal(await removeMjpegCamera({ name: "Cat feeder", token: "T", base: "http://x/api", fetchFn }), true);
+  assert.deepEqual(deleted, ["/api/config/config_entries/entry/a1"]);
+  assert.equal(await removeMjpegCamera({ name: "Nobody", token: "T", base: "http://x/api", fetchFn }), false);
+});

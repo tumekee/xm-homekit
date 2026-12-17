@@ -199,3 +199,18 @@ test("real ffmpeg: a still picture is never motion", { skip: !haveFfmpeg }, asyn
   assert.ok(still.samples.length > 2, "got samples");
   assert.ok(!still.samples.some(Boolean), "no false motion");
 });
+
+test("manager tells the app when a camera is added or removed", async () => {
+  const events = [];
+  const mgr = new CameraManager({
+    store: { load: () => [], save: () => {} },
+    registry: new CameraRegistry([], () => {}),
+    makeHomeKit: () => ({ publish() {}, setMotion() {}, shutdown: async () => {}, destroy: async () => {}, status: () => ({}) }),
+    log: () => {},
+    onAdded: (n) => events.push(["added", n]),
+    onRemoved: (n) => events.push(["removed", n]),
+  });
+  mgr.add({ name: "A", rtsp_url: "rtsp://x/1" });
+  await mgr.remove("A");
+  assert.deepEqual(events, [["added", "A"], ["removed", "A"]]);
+});

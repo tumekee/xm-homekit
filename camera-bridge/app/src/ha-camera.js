@@ -8,9 +8,9 @@ const REASONS = {
   unknown: "Home Assistant gave an unknown error",
 };
 
-export async function addMjpegCamera({ name, mjpegUrl, stillUrl, token, base = "http://supervisor/core/api", fetchFn = fetch }) {
+function makeCall({ token, base, fetchFn }) {
   if (!token) throw new Error("This app has no Home Assistant access token, so it cannot add cameras itself.");
-  const call = async (method, path, body) => {
+  return async (method, path, body) => {
     const r = await fetchFn(base + path, {
       method,
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -28,6 +28,10 @@ export async function addMjpegCamera({ name, mjpegUrl, stillUrl, token, base = "
     if (!r.ok) throw new Error(`Home Assistant answered ${r.status}${json?.message ? `: ${json.message}` : ""}`);
     return json;
   };
+}
+
+export async function addMjpegCamera({ name, mjpegUrl, stillUrl, token, base = "http://supervisor/core/api", fetchFn = fetch }) {
+  const call = makeCall({ token, base, fetchFn });
 
   const entity_id = `camera.${slug(name)}`;
   const existing = await call("GET", "/config/config_entries/entry");
@@ -50,4 +54,13 @@ export async function addMjpegCamera({ name, mjpegUrl, stillUrl, token, base = "
   await call("DELETE", `/config/config_entries/flow/${flow.flow_id}`).catch(() => {});
   const code = done?.errors?.base ?? done?.reason ?? "unknown";
   throw new Error(`${REASONS[code] ?? `Home Assistant refused it (${code})`}.`);
+}
+
+/** Remove the camera this app added (matched by integration and name). Returns true if one was removed. */
+export async function removeMjpegCamera({ name, token, base = "http://supervisor/core/api", fetchFn = fetch }) {
+  const call = makeCall({ token, base, fetchFn });
+  const entries = await call("GET", "/config/config_entries/entry");
+  const mine = (Array.isArray(entries) ? entries : []).filter((e) => e.domain === "mjpeg" && e.title === name);
+  for (const e of mine) await call("DELETE", `/config/config_entries/entry/${e.entry_id}`);
+  return mine.length > 0;
 }

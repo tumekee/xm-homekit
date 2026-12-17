@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { createFeedServer } from "./feed.js";
-import { addMjpegCamera } from "./ha-camera.js";
+import { addMjpegCamera, removeMjpegCamera } from "./ha-camera.js";
 import hap from "hap-nodejs";
 import { createAlarmServer } from "./alarm.js";
 import { CameraRegistry } from "./cameras.js";
@@ -46,7 +46,10 @@ try {
 const num = (v, d) => (Number.isFinite(Number(v)) && v !== undefined && v !== "" ? Number(v) : d);
 const smoothing = { hold: num(process.env.MOTION_HOLD, 10), min: num(process.env.MOTION_MIN, 5), max: num(process.env.MOTION_MAX, 120) };
 const registry = new CameraRegistry([], log, smoothing);
+let haSyncReady = false; // set once the dashboard feed exists (cameras imported at startup are synced then)
 const manager = new CameraManager({
+  onAdded: (name) => haSyncReady && queueHa(`${name}: could not add to Home Assistant automatically`, () => addToHa(name)),
+  onRemoved: (name) => haSyncReady && queueHa(`${name}: could not remove from Home Assistant`, () => removeFromHa(name)),
   store: new CameraStore(dataDir),
   registry,
   makeHomeKit: (cam, source) => createHomeKitCamera({ camera: cam, ffmpegPath, log, source }),
@@ -91,6 +94,35 @@ if (!/^[0-9a-f]{48}$/.test(feedToken)) {
 }
 const feedServer = createFeedServer({ manager, token: feedToken, port: feedPort, host: process.env.FEED_HOST || "127.0.0.1", ffmpegPath, log });
 
+// Every camera also appears in Home Assistant (MJPEG IP Camera integration), added and removed automatically.
+const autoAddToHa = process.env.DASHBOARD_AUTO_ADD !== "false";
+const feedAddr = (name, ext) => `http://127.0.0.1:${feedPort}/cam/${encodeURIComponent(name)}.${ext}?token=${feedToken}`;
+async function addToHa(name) {
+  manager.viewUrl(name); // throws if there is no such camera
+  try {
+    const r = await addMjpegCamera({ name, mjpegUrl: feedAddr(name, "mjpg"), stillUrl: feedAddr(name, "jpg"), token: process.env.SUPERVISOR_TOKEN });
+    log("info", `${name}: ${r.already ? "already in Home Assistant" : "added to Home Assistant"} as ${r.entity_id}`);
+    return r;
+  } catch (e) {
+    log("warning", `${name}: not added to Home Assistant: ${e.message}`);
+    throw e;
+  }
+}
+async function removeFromHa(name) {
+  if (await removeMjpegCamera({ name, token: process.env.SUPERVISOR_TOKEN })) log("info", `${name}: removed from Home Assistant`);
+}
+let haChain = Promise.resolve(); // one Home Assistant change at a time
+function queueHa(what, fn) {
+  if (!autoAddToHa) return;
+  haChain = haChain.then(fn).catch((e) => log("warning", `${what}: ${e.message}`));
+}
+haSyncReady = true;
+if (autoAddToHa) {
+  // Home Assistant may still be starting: wait a little, then make sure every camera is there.
+  const t = setTimeout(() => manager.cameras.forEach((c) => queueHa(`${c.name}: could not add to Home Assistant automatically`, () => addToHa(c.name))), 20_000);
+  t.unref?.();
+}
+
 const started = Date.now();
 const webServer = createWebServer({
   manager,
@@ -101,13 +133,7 @@ const webServer = createWebServer({
   logs: () => recent,
   log,
   ffmpegPath,
-  addToHomeAssistant: async (name) => {
-    manager.viewUrl(name); // throws if there is no such camera
-    const addr = (ext) => `http://127.0.0.1:${feedPort}/cam/${encodeURIComponent(name)}.${ext}?token=${feedToken}`;
-    const r = await addMjpegCamera({ name, mjpegUrl: addr("mjpg"), stillUrl: addr("jpg"), token: process.env.SUPERVISOR_TOKEN });
-    log("info", `${name}: ${r.already ? "already in Home Assistant" : "added to Home Assistant"} as ${r.entity_id}`);
-    return r;
-  },
+  addToHomeAssistant: addToHa,
 });
 
 let closing = false;

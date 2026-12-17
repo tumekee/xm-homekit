@@ -34,6 +34,7 @@ Cameras are saved in the add-on's data folder, not in the Configuration tab.
 | `motion_hold` | Seconds motion stays on after the last alarm (default 10). Joins a flickering camera's on-off-on-off into one event. |
 | `motion_min` | Shortest motion event in seconds (default 5). |
 | `motion_max` | One motion event is cut after this many seconds (default 120). A lost "stop" can never leave motion stuck on. |
+| `dashboard_auto_add` | Default on. Adds each camera to Home Assistant for dashboards (see below). |
 
 Each camera can override these three numbers on the Cameras page (Edit); leave a field blank to use the default. `0` turns that part off.
 
@@ -59,7 +60,9 @@ The always-on connection decodes the video at a low rate; for cameras with a ver
 
 ## Cameras on a Home Assistant dashboard
 
-Press **Dashboard** on a camera, then **Add to Home Assistant**: the app sets up Home Assistant's **MJPEG IP Camera** integration for it (a `camera.` entity). If Home Assistant refuses, the same window shows the two private addresses and the steps to do it by hand. Then show it with a Picture entity card, or find it in the auto-generated Overview. The addresses only work from the Home Assistant machine itself (`127.0.0.1`, port 8100) and contain a secret token that is made once and kept in the data folder.
+Press **Dashboard** on a camera, then **Add to Home Assistant**: the app sets up Home Assistant's **MJPEG IP Camera** integration for it (a `camera.` entity). If Home Assistant refuses, the same window shows the two private addresses and the steps to do it by hand. Then show it with a Picture entity card, or find it in the auto-generated Overview.
+
+This happens **automatically** (option `dashboard_auto_add`, on by default): about 20 seconds after the app starts, and whenever you add a camera, every camera is added to Home Assistant; removing a camera here removes it there too. The button is for retrying or turning the option back on after you switched it off. Failures are written to the app log. The addresses only work from the Home Assistant machine itself (`127.0.0.1`, port 8100) and contain a secret token that is made once and kept in the data folder.
 
 ## Setting up a camera
 

@@ -7,7 +7,9 @@ export class CameraManager {
    * makeHomeKit(camera, source) must return { publish, setMotion, shutdown, destroy, status }.
    * makeSource(camera) may return a started-on-demand source (fast start / picture motion) or null.
    */
-  constructor({ store, registry, makeHomeKit, makeSource = () => null, log, seed = [] }) {
+  constructor({ store, registry, makeHomeKit, makeSource = () => null, log, seed = [], onAdded = () => {}, onRemoved = () => {} }) {
+    this.onAdded = onAdded; // called after a camera is added or removed while running (not at startup)
+    this.onRemoved = onRemoved;
     this.store = store;
     this.registry = registry;
     this.make = makeHomeKit;
@@ -53,6 +55,7 @@ export class CameraManager {
     this.store.save(this.cameras);
     this.#up(cam);
     this.log("info", `${cam.name}: added`);
+    this.onAdded(cam.name);
     return this.#view(cam);
   }
 
@@ -99,6 +102,7 @@ export class CameraManager {
     this.cameras = this.cameras.filter((c) => c !== cam);
     this.store.save(this.cameras);
     this.log("info", `${name}: removed`);
+    this.onRemoved(name);
   }
 
   /** The stream address to show a camera on the web page (never sent to the browser). */
