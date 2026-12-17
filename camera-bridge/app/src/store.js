@@ -33,12 +33,23 @@ export function validateCamera(raw, existing = []) {
   const ha_entity = str(raw.ha_entity);
   if (ha_entity && !/^[a-z_]+\.[a-z0-9_]+$/.test(ha_entity)) err("Home Assistant sensor must look like binary_sensor.front_motion");
 
+  // Optional per-camera motion smoothing, whole seconds. Blank = use the app's defaults.
+  const secs = {};
+  for (const [key, label, max] of [["hold_seconds", "Hold", 600], ["min_seconds", "Minimum", 600], ["max_seconds", "Maximum", 3600]]) {
+    const v = raw[key];
+    if (v === undefined || v === null || String(v).trim() === "") continue;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > max) err(`${label} must be a whole number of seconds from 0 to ${max}.`);
+    secs[key] = n;
+  }
+
   const pin = str(raw.pin);
   if (pin && (!/^\d{3}-\d{2}-\d{3}$/.test(pin) || BAD_PINS.has(pin))) err("Pairing code must look like 031-45-154 (and not be a trivial code).");
 
   const cam = { name, rtsp_url };
   if (alarm_id) cam.alarm_id = alarm_id;
   if (ha_entity) cam.ha_entity = ha_entity;
+  Object.assign(cam, secs);
   if (live_url) cam.live_url = live_url;
   if (pin) cam.pin = pin;
   return cam;

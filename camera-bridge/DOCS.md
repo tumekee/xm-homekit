@@ -31,6 +31,11 @@ Cameras are saved in the add-on's data folder, not in the Configuration tab.
 | --- | --- |
 | `alarm_port` | TCP port the cameras push alarms to (default 15002). |
 | `log_level` | `debug`, `info` or `warning`. |
+| `motion_hold` | Seconds motion stays on after the last alarm (default 10). Joins a flickering camera's on-off-on-off into one event. |
+| `motion_min` | Shortest motion event in seconds (default 5). |
+| `motion_max` | One motion event is cut after this many seconds (default 120). A lost "stop" can never leave motion stuck on. |
+
+Each camera can override these three numbers on the Cameras page (Edit); leave a field blank to use the default. `0` turns that part off.
 
 ## Camera fields
 

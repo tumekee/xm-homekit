@@ -56,6 +56,12 @@ export const PAGE = `<!doctype html>
   <label>Main stream address (recording)</label><input id="f_rtsp_url" placeholder="rtsp://…">
   <div class="hint" id="h_rtsp"></div>
   <label>Live view stream address (optional, lighter)</label><input id="f_live_url" placeholder="rtsp://…">
+  <label>Motion smoothing (optional, seconds; blank = app default <span id="dflt"></span>)</label>
+  <div class="row">
+    <div class="grow"><input id="f_hold_seconds" type="number" min="0" max="600" placeholder="Hold"><div class="hint">Hold: stay on this long after the last alarm (joins flicker)</div></div>
+    <div class="grow"><input id="f_min_seconds" type="number" min="0" max="600" placeholder="Minimum"><div class="hint">Minimum: shortest motion event</div></div>
+    <div class="grow"><input id="f_max_seconds" type="number" min="0" max="3600" placeholder="Maximum"><div class="hint">Maximum: cut one event after this long</div></div>
+  </div>
   <label>Pairing code (optional)</label><input id="f_pin" placeholder="031-45-154">
   <div class="err" id="err"></div>
   <div class="row" style="margin-top:8px"><span class="grow"></span><button type="button" id="cancel">Cancel</button><button class="primary" id="save" type="submit">Save</button></div>
@@ -80,9 +86,11 @@ const badge = (text, cls) => h("span", { class: "badge " + (cls || "") }, text);
 
 let editing = null; // camera name being edited, or null when adding
 let cameras = [];
+let lastInfo = {};
 
 function render(s) {
   cameras = s.cameras;
+  lastInfo = s.info;
   $("sub").textContent = s.cameras.length ? s.cameras.length + " camera" + (s.cameras.length > 1 ? "s" : "") + " published to HomeKit" : "No cameras yet";
   const box = $("cameras"); box.replaceChildren();
   if (!s.cameras.length) box.append(h("div", { class: "card empty" }, "No cameras yet. Press “Add camera”."));
@@ -94,6 +102,7 @@ function render(s) {
         badge(c.recording ? "Recording on" : "Recording off", c.recording ? "ok" : ""),
         c.liveViews ? badge(c.liveViews + " watching", "ok") : null),
       h("div", { class: "meta" }, (c.ha_entity ? "Motion from Home Assistant sensor: " + c.ha_entity : "Alarm ID: " + (c.alarm_id || "not set")) + "  ·  Last motion: " + ago(c.lastAlarm)),
+      c.smoothing ? h("div", { class: "meta" }, "Motion smoothing: hold " + c.smoothing.hold + " s, minimum " + c.smoothing.min + " s, maximum " + c.smoothing.max + " s") : null,
       h("div", { class: "meta" }, "Stream: " + c.rtsp_url + (c.live_url ? "  ·  Live: " + c.live_url : "")),
       c.paired ? null : h("div", { class: "row qrbox" },
         h("img", { src: base + "api/cameras/" + encodeURIComponent(c.name) + "/qr.svg", alt: "HomeKit pairing QR code", width: "150", height: "150" }),
@@ -110,7 +119,7 @@ function render(s) {
     s.unknownAlarms.map((a) => h("tr", {}, h("td", {}, a.id), h("td", {}, a.from), h("td", {}, a.count), h("td", {}, ago(a.last)),
       h("td", {}, h("button", { onclick: () => openForm(null, a.id) }, "Use for new camera"))))));
   const i = s.info, dl = $("info"); dl.replaceChildren();
-  for (const [k, v] of [["Version", i.version], ["Alarm port", i.alarmPort], ["Log level", i.logLevel], ["ffmpeg", i.ffmpeg], ["Data folder", i.dataDir], ["Running for", Math.round(i.uptime / 60) + " min"]]) dl.append(h("dt", {}, k), h("dd", {}, String(v)));
+  for (const [k, v] of [["Version", i.version], ["Motion smoothing (default)", i.smoothing ? "hold " + i.smoothing.hold + " s, minimum " + i.smoothing.min + " s, maximum " + i.smoothing.max + " s" : "-"], ["Alarm port", i.alarmPort], ["Log level", i.logLevel], ["ffmpeg", i.ffmpeg], ["Data folder", i.dataDir], ["Running for", Math.round(i.uptime / 60) + " min"]]) dl.append(h("dt", {}, k), h("dd", {}, String(v)));
   const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   log.textContent = s.logs.join("\\n"); if (atEnd) log.scrollTop = log.scrollHeight;
 }
@@ -127,6 +136,8 @@ function openForm(cam, alarmId) {
   $("f_name").value = cam ? cam.name : ""; $("f_name").readOnly = !!cam;
   $("f_alarm_id").value = cam ? cam.alarm_id : alarmId || "";
   $("f_ha_entity").value = cam ? cam.ha_entity : "";
+  for (const k of ["hold", "min", "max"]) $("f_" + k + "_seconds").value = cam ? cam[k + "_seconds"] : "";
+  const d = lastInfo.smoothing; $("dflt").textContent = d ? "(hold " + d.hold + ", min " + d.min + ", max " + d.max + ")" : "";
   $("f_rtsp_url").value = ""; $("f_live_url").value = ""; $("f_pin").value = cam ? cam.pin : "";
   $("f_rtsp_url").required = !cam;
   $("h_rtsp").textContent = cam ? "Currently " + cam.rtsp_url + ". Leave blank to keep it." : "";
@@ -145,7 +156,7 @@ $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
+  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
   $("save").disabled = true;
   try {
     if (editing) await api("PUT", "api/cameras/" + encodeURIComponent(editing), body); else await api("POST", "api/cameras", body);

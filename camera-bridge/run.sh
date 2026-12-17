@@ -2,6 +2,9 @@
 
 export ALARM_PORT="$(bashio::config 'alarm_port')"
 export LOG_LEVEL="$(bashio::config 'log_level')"
+export MOTION_HOLD="$(bashio::config 'motion_hold')"   # keep motion on this long after the last alarm (seconds)
+export MOTION_MIN="$(bashio::config 'motion_min')"     # motion stays on at least this long
+export MOTION_MAX="$(bashio::config 'motion_max')"     # one motion event is cut after this long
 export DATA_DIR=/data   # cameras and HomeKit pairing keys survive restarts and updates here
 export CONFIG_DIR=/config   # app config folder: an import-cameras.json placed here is added at startup
 

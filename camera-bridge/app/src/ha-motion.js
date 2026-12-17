@@ -13,7 +13,7 @@ export function watchHaMotion({ registry, token, log, fetchFn = fetch, intervalM
       const state = String((await r.json()).state ?? "").toLowerCase();
       if (failing.delete(cam.name)) log("info", `${cam.name}: Home Assistant sensor reachable again`);
       if (state === "unavailable" || state === "unknown") return; // keep the last known state
-      registry.setMotion(cam.name, ACTIVE.has(state), "Home Assistant sensor");
+      registry.setMotion(cam.name, ACTIVE.has(state), "Home Assistant sensor", { level: true });
     } catch (e) {
       if (!failing.has(cam.name)) {
         failing.add(cam.name);

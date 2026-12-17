@@ -1,5 +1,5 @@
 name: Camera HomeKit Bridge
-version: "0.5.0"
+version: "0.6.0"
 slug: camera_bridge
 description: Cameras in Apple Home with HomeKit Secure Video, triggered directly by the cameras' own alarm push (no Node-RED, MQTT or Scrypted)
 url: https://github.com/tumekee/xm-homekit
@@ -24,6 +24,12 @@ map:
 options:
   alarm_port: 15002
   log_level: info
+  motion_hold: 10
+  motion_min: 5
+  motion_max: 120
 schema:
   alarm_port: port
   log_level: list(debug|info|warning)
+  motion_hold: int(0,600)
+  motion_min: int(0,600)
+  motion_max: int(0,3600)

@@ -37,7 +37,10 @@ try {
   log("warning", `could not read CAMERAS_FILE: ${e.message}`);
 }
 
-const registry = new CameraRegistry([], log);
+// Motion smoothing defaults in seconds; each camera can override them on the Cameras page.
+const num = (v, d) => (Number.isFinite(Number(v)) && v !== undefined && v !== "" ? Number(v) : d);
+const smoothing = { hold: num(process.env.MOTION_HOLD, 10), min: num(process.env.MOTION_MIN, 5), max: num(process.env.MOTION_MAX, 120) };
+const registry = new CameraRegistry([], log, smoothing);
 const manager = new CameraManager({
   store: new CameraStore(dataDir),
   registry,
@@ -59,7 +62,7 @@ const webServer = createWebServer({
   port: Number(process.env.WEB_PORT || 8099),
   host: process.env.WEB_HOST || "127.0.0.1",
   allow: process.env.INGRESS_ALLOW ? process.env.INGRESS_ALLOW.split(",") : null,
-  info: () => ({ version: VERSION, alarmPort, logLevel: process.env.LOG_LEVEL || "info", ffmpeg: ffmpegPath, dataDir, uptime: (Date.now() - started) / 1000 }),
+  info: () => ({ version: VERSION, smoothing, alarmPort, logLevel: process.env.LOG_LEVEL || "info", ffmpeg: ffmpegPath, dataDir, uptime: (Date.now() - started) / 1000 }),
   logs: () => recent,
   log,
   ffmpegPath,

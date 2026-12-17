@@ -51,6 +51,9 @@ export class CameraManager {
     if (patch && "alarm_id" in patch && !patch.alarm_id) delete merged.alarm_id;
     if (patch && "pin" in patch && !patch.pin) delete merged.pin;
     if (patch && "ha_entity" in patch && !patch.ha_entity) delete merged.ha_entity;
+    for (const k of ["hold_seconds", "min_seconds", "max_seconds"]) {
+      if (patch && k in patch && (patch[k] === "" || patch[k] === null)) delete merged[k]; // blank = back to the default
+    }
     const cam = validateCamera(merged, this.cameras.filter((c) => c !== old).map((c) => c.name));
     await this.hk.get(name)?.shutdown(); // stops it, but keeps its pairing
     this.cameras[this.cameras.indexOf(old)] = cam;
@@ -102,6 +105,10 @@ export class CameraManager {
       name: cam.name,
       alarm_id: cam.alarm_id ?? "",
       ha_entity: cam.ha_entity ?? "",
+      hold_seconds: cam.hold_seconds ?? "",
+      min_seconds: cam.min_seconds ?? "",
+      max_seconds: cam.max_seconds ?? "",
+      smoothing: live ? Object.fromEntries(Object.entries(this.registry.smoothing(live)).map(([k, v]) => [k, v / 1000])) : null,
       rtsp_url: maskUrl(cam.rtsp_url),
       live_url: maskUrl(cam.live_url),
       pin: cam.pin ?? "031-45-154",
