@@ -1,4 +1,7 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { createFeedServer } from "./feed.js";
 import hap from "hap-nodejs";
 import { createAlarmServer } from "./alarm.js";
 import { CameraRegistry } from "./cameras.js";
@@ -7,6 +10,7 @@ import { CameraStore } from "./store.js";
 import { importCameras } from "./import.js";
 import { watchHaMotion } from "./ha-motion.js";
 import { createHomeKitCamera } from "./homekit.js";
+import { CameraSource } from "./source.js";
 import { createWebServer } from "./web.js";
 import { scrub } from "./util.js";
 
@@ -44,7 +48,21 @@ const registry = new CameraRegistry([], log, smoothing);
 const manager = new CameraManager({
   store: new CameraStore(dataDir),
   registry,
-  makeHomeKit: (cam) => createHomeKitCamera({ camera: cam, ffmpegPath, log }),
+  makeHomeKit: (cam, source) => createHomeKitCamera({ camera: cam, ffmpegPath, log, source }),
+  // One always-on connection for cameras that use fast start and/or picture motion.
+  makeSource: (cam) =>
+    cam.fast_start || cam.video_motion
+      ? new CameraSource({
+          name: cam.name,
+          url: cam.live_url || cam.rtsp_url,
+          fast: cam.fast_start,
+          motion: cam.video_motion,
+          sensitivity: cam.motion_sensitivity,
+          onMotion: (on) => registry.setMotion(cam.name, on, "picture", { level: true }),
+          ffmpegPath,
+          log,
+        })
+      : null,
   log,
   seed,
 });
@@ -56,13 +74,29 @@ watchHaMotion({ registry, token: process.env.SUPERVISOR_TOKEN, log });
 
 const alarmServer = createAlarmServer({ port: alarmPort, onAlarm: (a) => registry.handleAlarm(a), log });
 
+// Dashboard pictures: a loopback-only server whose addresses carry this secret token (made once, then kept).
+const feedPort = Number(process.env.FEED_PORT || 8100);
+const tokenFile = join(dataDir, "feed-token");
+let feedToken;
+try {
+  feedToken = readFileSync(tokenFile, "utf8").trim();
+} catch {
+  feedToken = "";
+}
+if (!/^[0-9a-f]{48}$/.test(feedToken)) {
+  feedToken = randomBytes(24).toString("hex");
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(tokenFile, feedToken, { mode: 0o600 });
+}
+const feedServer = createFeedServer({ manager, token: feedToken, port: feedPort, host: process.env.FEED_HOST || "127.0.0.1", ffmpegPath, log });
+
 const started = Date.now();
 const webServer = createWebServer({
   manager,
   port: Number(process.env.WEB_PORT || 8099),
   host: process.env.WEB_HOST || "127.0.0.1",
   allow: process.env.INGRESS_ALLOW ? process.env.INGRESS_ALLOW.split(",") : null,
-  info: () => ({ version: VERSION, smoothing, alarmPort, logLevel: process.env.LOG_LEVEL || "info", ffmpeg: ffmpegPath, dataDir, uptime: (Date.now() - started) / 1000 }),
+  info: () => ({ version: VERSION, smoothing, feed: { port: feedPort, token: feedToken }, alarmPort, logLevel: process.env.LOG_LEVEL || "info", ffmpeg: ffmpegPath, dataDir, uptime: (Date.now() - started) / 1000 }),
   logs: () => recent,
   log,
   ffmpegPath,
@@ -76,6 +110,8 @@ for (const sig of ["SIGTERM", "SIGINT"]) {
     log("info", `${sig}: shutting down`);
     alarmServer.close();
     webServer.close();
+    feedServer.close();
+    manager.sources.forEach((s) => s.stop());
     await Promise.allSettled([...manager.hk.values()].map((h) => h.shutdown()));
     process.exit(0);
   });

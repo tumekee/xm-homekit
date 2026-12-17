@@ -43,6 +43,13 @@ export function validateCamera(raw, existing = []) {
     secs[key] = n;
   }
 
+  const on = (v) => v === true || v === "true" || v === "on" || v === 1;
+  let sensitivity;
+  if (raw.motion_sensitivity !== undefined && raw.motion_sensitivity !== null && String(raw.motion_sensitivity).trim() !== "") {
+    sensitivity = Number(raw.motion_sensitivity);
+    if (!Number.isInteger(sensitivity) || sensitivity < 1 || sensitivity > 10) err("Picture motion sensitivity must be a whole number from 1 to 10.");
+  }
+
   const pin = str(raw.pin);
   if (pin && (!/^\d{3}-\d{2}-\d{3}$/.test(pin) || BAD_PINS.has(pin))) err("Pairing code must look like 031-45-154 (and not be a trivial code).");
 
@@ -50,6 +57,9 @@ export function validateCamera(raw, existing = []) {
   if (alarm_id) cam.alarm_id = alarm_id;
   if (ha_entity) cam.ha_entity = ha_entity;
   Object.assign(cam, secs);
+  if (on(raw.fast_start)) cam.fast_start = true;
+  if (on(raw.video_motion)) cam.video_motion = true;
+  if (sensitivity !== undefined) cam.motion_sensitivity = sensitivity;
   if (live_url) cam.live_url = live_url;
   if (pin) cam.pin = pin;
   return cam;

@@ -21,7 +21,8 @@ function freePort() {
 const srtpParams = (key, salt) => Buffer.concat([key, salt]).toString("base64");
 
 export class StreamingDelegate {
-  constructor({ name, liveUrl, snapshotUrl, ffmpegPath, log }) {
+  constructor({ name, liveUrl, snapshotUrl, ffmpegPath, log, source = null }) {
+    this.source = source; // optional CameraSource: lets a live view start from the stored keyframe
     this.name = name;
     this.liveUrl = liveUrl;
     this.snapshotUrl = snapshotUrl;
@@ -31,7 +32,44 @@ export class StreamingDelegate {
     this.running = new Map(); // sessionID -> ffmpeg process
   }
 
+  /** Snapshot decoded from the stored video (newest frame), or false when none is stored. */
+  #snapshotFromSource(request, callback) {
+    const backlog = this.source?.ready() ? this.source.tail.snapshot() : null;
+    if (!backlog) return false;
+    const args = [
+      "-hide_banner", "-loglevel", "error", "-probesize", "65536", "-analyzeduration", "0",
+      "-f", "h264", "-i", "pipe:0",
+      "-vf", `scale=${request.width}:${request.height}:force_original_aspect_ratio=decrease`,
+      "-q:v", "5", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
+    ];
+    const p = spawn(this.ffmpegPath, args, { stdio: ["pipe", "pipe", "ignore"] });
+    const chunks = [];
+    let settled = false;
+    const finish = (err, buf) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      callback(err, buf);
+    };
+    const timer = setTimeout(() => {
+      p.kill();
+      finish(new Error("snapshot timed out"));
+    }, 6_000);
+    p.stdin.on("error", () => {});
+    p.stdin.end(backlog);
+    p.stdout.on("data", (c) => chunks.push(c));
+    p.on("error", (e) => finish(e));
+    p.on("close", () => {
+      const all = Buffer.concat(chunks);
+      const at = all.lastIndexOf(Buffer.from([0xff, 0xd8, 0xff])); // every frame is a JPEG; keep the newest
+      if (at >= 0) finish(undefined, all.subarray(at));
+      else finish(new Error("no picture in stored video"));
+    });
+    return true;
+  }
+
   handleSnapshotRequest(request, callback) {
+    if (this.#snapshotFromSource(request, callback)) return;
     const args = [
       "-hide_banner", "-loglevel", "error",
       "-rtsp_transport", "tcp",
@@ -97,16 +135,40 @@ export class StreamingDelegate {
     const v = start.video;
     const a = start.audio;
     const addr = prep.targetAddress;
-    const args = [
-      "-hide_banner", "-loglevel", "error",
-      "-rtsp_transport", "tcp",
-      "-i", this.liveUrl,
+    const videoOut = [
       "-map", "0:v:0", "-c:v", "copy", "-bsf:v", "dump_extra",
       "-payload_type", String(v.pt), "-ssrc", String(p.videoSsrc),
       "-f", "rtp",
       "-srtp_out_suite", "AES_CM_128_HMAC_SHA1_80",
       "-srtp_out_params", srtpParams(prep.video.srtp_key, prep.video.srtp_salt),
       `srtp://${addr}:${prep.video.port}?rtcpport=${prep.video.port}&pkt_size=${v.mtu - 28}`,
+    ];
+
+    // Fast start: begin from the keyframe the camera source has stored (video only, no sound).
+    let proc;
+    const att = this.source?.attach((buf) => {
+      if (proc?.stdin.writable && proc.stdin.writableLength < 8_000_000) proc.stdin.write(buf);
+    });
+    if (att) {
+      this.log("info", `${this.name}: live view started from stored picture (${v.width}x${v.height})`);
+      proc = spawn(this.ffmpegPath, [
+        "-hide_banner", "-loglevel", "error",
+        "-use_wallclock_as_timestamps", "1", "-probesize", "65536", "-analyzeduration", "0",
+        "-f", "h264", "-i", "pipe:0",
+        ...videoOut,
+      ], { stdio: ["pipe", "ignore", "pipe"] });
+      proc.stdin.on("error", () => {});
+      proc.stdin.write(att.backlog);
+      proc.detach = att.detach;
+      this.#track(id, proc);
+      return callback();
+    }
+
+    const args = [
+      "-hide_banner", "-loglevel", "error",
+      "-rtsp_transport", "tcp",
+      "-i", this.liveUrl,
+      ...videoOut,
       "-map", "0:a:0?", "-c:a", "libopus", "-application", "lowdelay",
       "-frame_duration", String(a.packet_time),
       "-ar", `${a.sample_rate}k`, "-ac", String(a.channel), "-b:a", `${a.bit_rate}k`,
@@ -117,12 +179,19 @@ export class StreamingDelegate {
       `srtp://${addr}:${prep.audio.port}?rtcpport=${prep.audio.port}&pkt_size=1316`,
     ];
     this.log("info", `${this.name}: live view started (${v.width}x${v.height})`);
-    const proc = spawn(this.ffmpegPath, args, { stdio: ["ignore", "ignore", "pipe"] });
+    proc = spawn(this.ffmpegPath, args, { stdio: ["ignore", "ignore", "pipe"] });
+    this.#track(id, proc);
+    callback();
+  }
+
+  #track(id, proc) {
     this.running.set(id, proc);
     eachLine(proc.stderr, (l) => this.log("warning", `${this.name} live ffmpeg: ${scrub(l).slice(0, 300)}`));
     proc.on("error", (e) => this.log("warning", `${this.name}: cannot run ffmpeg: ${e.message}`));
-    proc.on("close", () => this.running.delete(id));
-    callback();
+    proc.on("close", () => {
+      proc.detach?.();
+      this.running.delete(id);
+    });
   }
 
   #stop(id) {
@@ -130,6 +199,7 @@ export class StreamingDelegate {
     const p = this.running.get(id);
     if (p) {
       this.log("info", `${this.name}: live view stopped`);
+      p.detach?.();
       p.kill();
       this.running.delete(id);
     }

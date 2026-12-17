@@ -60,6 +60,17 @@ test("a polled sensor that stays on is not restarted after the cut until it goes
   assert.deepEqual(events, [true, false, true], "re-armed after the sensor went off");
 });
 
+test("a source that repeats 'off' every 2 s still turns off after the hold", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { reg, events } = setup({ hold: 10, min: 0, max: 120 });
+  const poll = (on) => reg.setMotion("C", on, "sensor", { level: true });
+  poll(true);
+  for (let i = 0; i < 4; i++) { t.mock.timers.tick(2_000); poll(false); } // 8 s of repeated "off"
+  assert.deepEqual(events, [true]);
+  for (let i = 0; i < 2; i++) { t.mock.timers.tick(2_000); poll(false); }
+  assert.deepEqual(events, [true, false], "off 10 s after the first 'off', not pushed back by repeats");
+});
+
 test("per-camera values override the defaults; zero turns smoothing off", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const { reg, events, alarm } = setup({ hold: 10, min: 5, max: 120 }, { hold_seconds: 0, min_seconds: 0 });

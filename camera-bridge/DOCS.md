@@ -48,6 +48,19 @@ Each camera can override these three numbers on the Cameras page (Edit); leave a
 | Live view stream address | Optional lighter stream for live view. |
 | Pairing code | Optional, format `123-45-678` (default `031-45-154`). |
 
+### Fast start and motion from the picture
+
+Two optional boxes under **Picture options** in the camera's Edit form. Both use one always-on connection to the camera's live stream.
+
+- **Fast start** keeps the newest keyframe of the video. A live view in the Home app, and the picture on its tile, then start at once instead of waiting for the camera's next keyframe (this matters for cameras that send a keyframe only every few seconds). Live view started this way has **video only, no sound**. If the stored picture is missing or older than 4 seconds, the live view falls back to connecting to the camera directly.
+- **Motion from the picture** watches the video for movement, for cameras that send no alarm at all. **Sensitivity** 1 to 10 (default 5): higher notices smaller movement and gives more false alarms. A change of the whole picture (lights on, night vision switching) is ignored. The result goes through the same hold, minimum and maximum smoothing as any other motion.
+
+The always-on connection decodes the video at a low rate; for cameras with a very large picture, point the **live view stream address** at a lighter stream.
+
+## Cameras on a Home Assistant dashboard
+
+Press **Dashboard** on a camera to get two private addresses and the steps to add the camera with Home Assistant's **MJPEG IP Camera** integration, then show it with a Picture entity card. The addresses only work from the Home Assistant machine itself (`127.0.0.1`, port 8100) and contain a secret token that is made once and kept in the data folder.
+
 ## Setting up a camera
 
 1. Make sure nothing else is listening on the alarm port (stop Node-RED's alarm flow first).

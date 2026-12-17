@@ -22,11 +22,11 @@ export function usernameFor(name) {
   return bytes.map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(":");
 }
 
-export function createHomeKitCamera({ camera, ffmpegPath, log }) {
+export function createHomeKitCamera({ camera, ffmpegPath, log, source = null }) {
   const name = camera.name;
   const liveUrl = camera.live_url || camera.rtsp_url;
 
-  const streaming = new StreamingDelegate({ name, liveUrl, snapshotUrl: liveUrl, ffmpegPath, log });
+  const streaming = new StreamingDelegate({ name, liveUrl, snapshotUrl: liveUrl, ffmpegPath, log, source: camera.fast_start ? source : null });
   const recording = new RecordingDelegate({ name, rtspUrl: camera.rtsp_url, ffmpegPath, log });
 
   const controller = new CameraController({

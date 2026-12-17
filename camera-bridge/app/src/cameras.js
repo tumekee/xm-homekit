@@ -35,7 +35,7 @@ export class CameraRegistry extends EventEmitter {
   update(name, cam) {
     const c = this.cameras.find((x) => x.name === name);
     if (!c) return;
-    for (const k of ["alarm_id", "ha_entity", "rtsp_url", "live_url", "pin", "hold_seconds", "min_seconds", "max_seconds"]) delete c[k];
+    for (const k of ["alarm_id", "ha_entity", "rtsp_url", "live_url", "pin", "hold_seconds", "min_seconds", "max_seconds", "video_motion", "fast_start", "motion_sensitivity"]) delete c[k];
     Object.assign(c, cam);
   }
 
@@ -91,8 +91,8 @@ export class CameraRegistry extends EventEmitter {
 
     cam.latched = false;
     if (!cam.motion) return;
+    if (cam.offTimer) return; // already counting down: a repeated "off" must not restart the hold
     const wait = Math.max(s.hold, s.min - (Date.now() - cam.onSince), 0);
-    clearTimeout(cam.offTimer);
     if (wait <= 0) return this.#set(cam, false, reason);
     cam.offTimer = setTimeout(() => this.#set(cam, false, reason), wait);
     cam.offTimer.unref?.();

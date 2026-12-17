@@ -3,11 +3,16 @@ import { maskUrl, validateCamera } from "./store.js";
 import { qrSvg } from "./qr.js";
 
 export class CameraManager {
-  /** makeHomeKit(camera) must return { publish, setMotion, shutdown, destroy, status } */
-  constructor({ store, registry, makeHomeKit, log, seed = [] }) {
+  /**
+   * makeHomeKit(camera, source) must return { publish, setMotion, shutdown, destroy, status }.
+   * makeSource(camera) may return a started-on-demand source (fast start / picture motion) or null.
+   */
+  constructor({ store, registry, makeHomeKit, makeSource = () => null, log, seed = [] }) {
     this.store = store;
     this.registry = registry;
     this.make = makeHomeKit;
+    this.makeSource = makeSource;
+    this.sources = new Map();
     this.log = log;
     this.cameras = store.load(seed);
     this.hk = new Map();
@@ -21,9 +26,19 @@ export class CameraManager {
 
   #up(cam) {
     this.registry.add(cam);
-    const hk = this.make(cam);
+    const source = this.makeSource(cam);
+    if (source) {
+      source.start();
+      this.sources.set(cam.name, source);
+    }
+    const hk = this.make(cam, source);
     hk.publish();
     this.hk.set(cam.name, hk);
+  }
+
+  #down(name) {
+    this.sources.get(name)?.stop();
+    this.sources.delete(name);
   }
 
   #find(name) {
@@ -51,14 +66,23 @@ export class CameraManager {
     if (patch && "alarm_id" in patch && !patch.alarm_id) delete merged.alarm_id;
     if (patch && "pin" in patch && !patch.pin) delete merged.pin;
     if (patch && "ha_entity" in patch && !patch.ha_entity) delete merged.ha_entity;
-    for (const k of ["hold_seconds", "min_seconds", "max_seconds"]) {
+    for (const k of ["hold_seconds", "min_seconds", "max_seconds", "motion_sensitivity"]) {
       if (patch && k in patch && (patch[k] === "" || patch[k] === null)) delete merged[k]; // blank = back to the default
+    }
+    for (const k of ["fast_start", "video_motion"]) {
+      if (patch && k in patch && !patch[k]) delete merged[k]; // unticked = off
     }
     const cam = validateCamera(merged, this.cameras.filter((c) => c !== old).map((c) => c.name));
     await this.hk.get(name)?.shutdown(); // stops it, but keeps its pairing
+    this.#down(name);
     this.cameras[this.cameras.indexOf(old)] = cam;
     this.registry.update(name, cam);
-    const hk = this.make(cam);
+    const source = this.makeSource(cam);
+    if (source) {
+      source.start();
+      this.sources.set(name, source);
+    }
+    const hk = this.make(cam, source);
     hk.publish();
     this.hk.set(name, hk);
     this.store.save(this.cameras);
@@ -69,6 +93,7 @@ export class CameraManager {
   async remove(name) {
     const cam = this.#find(name);
     await this.hk.get(name)?.destroy(); // also forgets its HomeKit pairing
+    this.#down(name);
     this.hk.delete(name);
     this.registry.remove(name);
     this.cameras = this.cameras.filter((c) => c !== cam);
@@ -108,6 +133,10 @@ export class CameraManager {
       hold_seconds: cam.hold_seconds ?? "",
       min_seconds: cam.min_seconds ?? "",
       max_seconds: cam.max_seconds ?? "",
+      fast_start: !!cam.fast_start,
+      video_motion: !!cam.video_motion,
+      motion_sensitivity: cam.motion_sensitivity ?? "",
+      source: this.sources.get(cam.name)?.connected ?? null,
       smoothing: live ? Object.fromEntries(Object.entries(this.registry.smoothing(live)).map(([k, v]) => [k, v / 1000])) : null,
       rtsp_url: maskUrl(cam.rtsp_url),
       live_url: maskUrl(cam.live_url),

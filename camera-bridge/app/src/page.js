@@ -29,6 +29,8 @@ export const PAGE = `<!doctype html>
   label { display:block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
   input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: normal; margin-top: 6px; }
+  label.check input { width: auto; margin-top: 3px; }
   .err { color: var(--bad); margin-top: 10px; min-height: 1.3em; font-size: 14px; }
   .qrbox { margin-top: 10px; align-items: flex-start; } .qrbox img { background: #fff; padding: 6px; border-radius: 8px; }
   .empty { color: var(--muted); padding: 18px; text-align: center; }
@@ -47,6 +49,17 @@ export const PAGE = `<!doctype html>
   <img id="vImg" alt="Live video" style="width:100%;margin-top:10px;border-radius:8px;background:#000;min-height:200px">
   <div class="hint">Live view for checking the camera. Video is lower quality than in the Home app, and stops when you close this.</div>
 </dialog>
+<dialog id="feedDlg" style="width:min(720px,96vw)">
+  <div class="row"><div class="name grow" id="fTitle"></div><button id="fClose">Close</button></div>
+  <label>Live picture address (MJPEG)</label><input id="fMjpg" readonly>
+  <label>Still picture address</label><input id="fJpg" readonly>
+  <div class="hint">Keep these private: anyone who has them can see this camera. They only work from the Home Assistant machine itself.</div>
+  <ol class="hint" style="padding-left:18px;line-height:1.6">
+    <li>In Home Assistant: Settings, Devices and services, Add integration, choose <b>MJPEG IP Camera</b>.</li>
+    <li>Paste the live address as <b>MJPEG URL</b> and the still address as <b>Still Image URL</b>. Leave the username and password empty.</li>
+    <li>Then add a <b>Picture entity</b> card (or Picture glance) to your dashboard and pick that camera.</li>
+  </ol>
+</dialog>
 <dialog id="dlg"><form method="dialog" id="form">
   <div class="name" id="dlgTitle"></div>
   <label>Name (shown in the Home app)</label><input id="f_name" maxlength="60" required>
@@ -62,6 +75,10 @@ export const PAGE = `<!doctype html>
     <div class="grow"><input id="f_min_seconds" type="number" min="0" max="600" placeholder="Minimum"><div class="hint">Minimum: shortest motion event</div></div>
     <div class="grow"><input id="f_max_seconds" type="number" min="0" max="3600" placeholder="Maximum"><div class="hint">Maximum: cut one event after this long</div></div>
   </div>
+  <label>Picture options (optional)</label>
+  <label class="check"><input type="checkbox" id="f_fast_start"> Fast start: keep a connection open so live view and the Home app picture appear at once (video only, no sound)</label>
+  <label class="check"><input type="checkbox" id="f_video_motion"> Motion from the picture: for cameras that send no alarm (watches the video for movement)</label>
+  <div class="row"><div class="grow"><input id="f_motion_sensitivity" type="number" min="1" max="10" placeholder="Sensitivity 1-10 (default 5)"><div class="hint">Picture motion sensitivity: higher notices smaller movement, and false alarms rise too</div></div></div>
   <label>Pairing code (optional)</label><input id="f_pin" placeholder="031-45-154">
   <div class="err" id="err"></div>
   <div class="row" style="margin-top:8px"><span class="grow"></span><button type="button" id="cancel">Cancel</button><button class="primary" id="save" type="submit">Save</button></div>
@@ -102,6 +119,7 @@ function render(s) {
         badge(c.recording ? "Recording on" : "Recording off", c.recording ? "ok" : ""),
         c.liveViews ? badge(c.liveViews + " watching", "ok") : null),
       h("div", { class: "meta" }, (c.ha_entity ? "Motion from Home Assistant sensor: " + c.ha_entity : "Alarm ID: " + (c.alarm_id || "not set")) + "  ·  Last motion: " + ago(c.lastAlarm)),
+      c.fast_start || c.video_motion ? h("div", { class: "meta" }, "Picture source: " + (c.source ? "connected" : "not connected") + (c.fast_start ? "  ·  fast start" : "") + (c.video_motion ? "  ·  motion from picture (sensitivity " + (c.motion_sensitivity || 5) + ")" : "")) : null,
       c.smoothing ? h("div", { class: "meta" }, "Motion smoothing: hold " + c.smoothing.hold + " s, minimum " + c.smoothing.min + " s, maximum " + c.smoothing.max + " s") : null,
       h("div", { class: "meta" }, "Stream: " + c.rtsp_url + (c.live_url ? "  ·  Live: " + c.live_url : "")),
       c.paired ? null : h("div", { class: "row qrbox" },
@@ -110,6 +128,7 @@ function render(s) {
       h("div", { class: "row", style: "margin-top:10px" },
         h("button", { class: "primary", onclick: () => watch(c) }, "Watch"),
         h("button", { onclick: () => act(() => api("POST", "api/cameras/" + encodeURIComponent(c.name) + "/test-motion")) }, "Test motion"),
+        h("button", { onclick: () => showFeed(c) }, "Dashboard"),
         h("button", { onclick: () => openForm(c) }, "Edit"),
         h("button", { class: "danger", onclick: () => remove(c) }, "Remove"))));
   }
@@ -137,6 +156,9 @@ function openForm(cam, alarmId) {
   $("f_alarm_id").value = cam ? cam.alarm_id : alarmId || "";
   $("f_ha_entity").value = cam ? cam.ha_entity : "";
   for (const k of ["hold", "min", "max"]) $("f_" + k + "_seconds").value = cam ? cam[k + "_seconds"] : "";
+  $("f_fast_start").checked = !!(cam && cam.fast_start);
+  $("f_video_motion").checked = !!(cam && cam.video_motion);
+  $("f_motion_sensitivity").value = cam ? cam.motion_sensitivity : "";
   const d = lastInfo.smoothing; $("dflt").textContent = d ? "(hold " + d.hold + ", min " + d.min + ", max " + d.max + ")" : "";
   $("f_rtsp_url").value = ""; $("f_live_url").value = ""; $("f_pin").value = cam ? cam.pin : "";
   $("f_rtsp_url").required = !cam;
@@ -149,6 +171,16 @@ function watch(c) {
   $("vImg").src = base + "api/cameras/" + encodeURIComponent(c.name) + "/stream.mjpg";
   $("viewer").showModal();
 }
+function showFeed(c) {
+  const f = lastInfo.feed;
+  if (!f) return alert("Dashboard pictures are not available.");
+  const url = (ext) => "http://127.0.0.1:" + f.port + "/cam/" + encodeURIComponent(c.name) + "." + ext + "?token=" + f.token;
+  $("fTitle").textContent = c.name + " on a Home Assistant dashboard";
+  $("fMjpg").value = url("mjpg"); $("fJpg").value = url("jpg");
+  $("feedDlg").showModal();
+}
+for (const id of ["fMjpg", "fJpg"]) $(id).addEventListener("focus", (e) => e.target.select());
+$("fClose").onclick = () => $("feedDlg").close();
 function stopWatching() { $("vImg").removeAttribute("src"); $("viewer").close(); } // dropping the picture ends the stream
 $("vClose").onclick = stopWatching;
 $("viewer").addEventListener("cancel", () => $("vImg").removeAttribute("src"));
@@ -156,7 +188,7 @@ $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
+  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, fast_start: $("f_fast_start").checked, video_motion: $("f_video_motion").checked, motion_sensitivity: $("f_motion_sensitivity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
   $("save").disabled = true;
   try {
     if (editing) await api("PUT", "api/cameras/" + encodeURIComponent(editing), body); else await api("POST", "api/cameras", body);

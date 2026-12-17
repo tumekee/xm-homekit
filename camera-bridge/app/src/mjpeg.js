@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { eachLine, scrub } from "./util.js";
 
-const MAX_VIEWERS = 4;
+const MAX_VIEWERS = 12; // the settings page plus a dashboard full of camera cards
 let viewers = 0;
 
 export function mjpegArgs(url, { fps = 5, width = 960 } = {}) {
