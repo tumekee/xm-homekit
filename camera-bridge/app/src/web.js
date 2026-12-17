@@ -35,7 +35,7 @@ export function createWebServer({ manager, port, host = "127.0.0.1", allow = nul
       "Content-Type": `${type}; charset=utf-8`,
       "Cache-Control": type === "image/svg+xml" ? "private, max-age=3600" : "no-store",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'",
+      "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'",
     });
     res.end(type === "application/json" ? JSON.stringify(body) : body);
   };
@@ -59,6 +59,11 @@ export function createWebServer({ manager, port, host = "127.0.0.1", allow = nul
       if (watch) {
         const name = decodeURIComponent(watch[1]);
         return serveMjpeg({ req, res, url: manager.viewUrl(name), ffmpegPath, name, log });
+      }
+      const watchRaw = req.method === "GET" && path.match(/^\/api\/cameras\/([^/]+)\/stream\.raw$/);
+      if (watchRaw) {
+        const name = decodeURIComponent(watchRaw[1]);
+        return serveMjpeg({ req, res, url: manager.viewUrl(name), ffmpegPath, name, log, raw: true });
       }
       const qr = req.method === "GET" && path.match(/^\/api\/cameras\/([^/]+)\/qr\.svg$/);
       if (qr) return send(res, 200, manager.qr(decodeURIComponent(qr[1])), "image/svg+xml");

@@ -17,7 +17,10 @@ export function mjpegArgs(url, { fps = 5, width = 960 } = {}) {
 }
 
 /** Stream `url` to an HTTP response until the viewer goes away. */
-export function serveMjpeg({ req, res, url, ffmpegPath, name, log }) {
+// raw: the settings page reads the frames itself (by each part's Content-Length). Home Assistant's ingress
+// proxy keeps only "multipart/x-mixed-replace" and drops "; boundary=frame", which breaks an <img> tag,
+// so this variant is labelled as a plain (uncompressed) image stream instead.
+export function serveMjpeg({ req, res, url, ffmpegPath, name, log, raw = false }) {
   if (viewers >= MAX_VIEWERS) {
     res.writeHead(429, { "Content-Type": "text/plain" });
     return res.end("Too many people are watching cameras right now.");
@@ -37,8 +40,9 @@ export function serveMjpeg({ req, res, url, ffmpegPath, name, log }) {
     if (!started) {
       started = true;
       res.writeHead(200, {
-        "Content-Type": "multipart/x-mixed-replace; boundary=frame",
-        "Cache-Control": "no-store",
+        "Content-Type": raw ? "image/jpeg" : "multipart/x-mixed-replace; boundary=frame",
+        "Cache-Control": "no-store, no-transform",
+        "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",
       });
     }

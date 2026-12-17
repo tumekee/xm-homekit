@@ -50,6 +50,7 @@ export const PAGE = `<!doctype html>
 <dialog id="viewer" style="width:min(1000px,96vw)">
   <div class="row"><div class="name grow" id="vTitle"></div><button id="vClose">Close</button></div>
   <img id="vImg" alt="Live video" style="width:100%;margin-top:10px;border-radius:8px;background:#000;min-height:200px">
+  <div class="hint" id="vMsg"></div>
   <div class="hint">Live view for checking the camera. Video is lower quality than in the Home app, and stops when you close this.</div>
   <div id="vPtz" style="display:none;margin-top:12px">
     <div class="row" style="align-items:flex-start;gap:22px">
@@ -213,14 +214,71 @@ $("pSave").onclick = () => {
   const n = prompt("Save where the camera is pointing now as preset number (1 to 255).\\nThis replaces whatever that preset held before.");
   if (n && /^\\d+$/.test(n.trim())) ptzCall({ action: "save-preset", number: Number(n.trim()) }).then(() => { if ($("vPtzMsg").textContent.indexOf("Hold") === 0) $("vPtzMsg").textContent = "Saved as preset " + n.trim() + "."; });
 };
+// --- live video: read the stream ourselves. Home Assistant's proxy drops the "boundary" part of the
+// multipart content type, so an <img src> pointing at the stream shows nothing when opened from the sidebar. ---
+// takeFrames START
+function takeFrames(buf) {
+  const frames = [];
+  for (;;) {
+    let end = -1;
+    for (let i = 0; i + 3 < buf.length; i++) {
+      if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) { end = i; break; }
+    }
+    if (end < 0) break;
+    const m = /content-length:\\s*(\\d+)/i.exec(new TextDecoder().decode(buf.subarray(0, end)));
+    if (!m) { buf = buf.subarray(end + 4); continue; }
+    const start = end + 4, len = Number(m[1]);
+    if (buf.length < start + len) break;
+    frames.push(buf.slice(start, start + len));
+    buf = buf.subarray(start + len);
+  }
+  return { frames: frames, rest: buf };
+}
+// takeFrames END
+let viewerCtl = null;
+function stopViewer() {
+  if (viewerCtl) { viewerCtl.abort(); viewerCtl = null; } // closing the request stops ffmpeg on the add-on
+  const old = $("vImg").src;
+  $("vImg").removeAttribute("src");
+  if (old && old.indexOf("blob:") === 0) URL.revokeObjectURL(old);
+}
+async function startViewer(name) {
+  stopViewer();
+  const ctl = new AbortController(); viewerCtl = ctl;
+  $("vMsg").textContent = "Connecting to the camera…";
+  try {
+    const r = await fetch(base + "api/cameras/" + encodeURIComponent(name) + "/stream.raw", { signal: ctl.signal });
+    if (!r.ok) throw new Error((await r.text()) || r.statusText);
+    const reader = r.body.getReader();
+    let buf = new Uint8Array(0);
+    for (;;) {
+      const got = await reader.read();
+      if (got.done) break;
+      const joined = new Uint8Array(buf.length + got.value.length);
+      joined.set(buf); joined.set(got.value, buf.length);
+      const t = takeFrames(joined);
+      buf = t.rest.length > 8000000 ? new Uint8Array(0) : t.rest; // never let a bad stream grow without limit
+      if (t.frames.length && viewerCtl === ctl) {
+        const url = URL.createObjectURL(new Blob([t.frames[t.frames.length - 1]], { type: "image/jpeg" }));
+        const old = $("vImg").src;
+        $("vImg").src = url;
+        if (old && old.indexOf("blob:") === 0) URL.revokeObjectURL(old);
+        $("vMsg").textContent = "";
+      }
+    }
+    if (viewerCtl === ctl) $("vMsg").textContent = "The video stopped. Close this window and open it again.";
+  } catch (e) {
+    if (!ctl.signal.aborted) $("vMsg").textContent = "No video: " + e.message;
+  }
+}
 function watch(c) {
   $("vTitle").textContent = c.name;
   ptzCam = c.ptz ? c.name : null;
   $("vPtz").style.display = c.ptz ? "" : "none";
   const pr = $("pPresets"); pr.replaceChildren();
   if (c.ptz) for (const p of c.ptz.presets) pr.append(h("button", { onclick: () => ptzCall({ action: "preset", number: p.number }) }, p.name));
-  $("vImg").src = base + "api/cameras/" + encodeURIComponent(c.name) + "/stream.mjpg";
   $("viewer").showModal();
+  startViewer(c.name);
 }
 function showFeed(c) {
   const f = lastInfo.feed;
@@ -241,9 +299,9 @@ function showFeed(c) {
 }
 for (const id of ["fMjpg", "fJpg"]) $(id).addEventListener("focus", (e) => e.target.select());
 $("fClose").onclick = () => $("feedDlg").close();
-function stopWatching() { ptzCall({ action: "stop" }); ptzCam = null; $("vImg").removeAttribute("src"); $("viewer").close(); } // dropping the picture ends the stream
+function stopWatching() { ptzCall({ action: "stop" }); ptzCam = null; stopViewer(); $("viewer").close(); }
 $("vClose").onclick = stopWatching;
-$("viewer").addEventListener("cancel", () => { ptzCall({ action: "stop" }); ptzCam = null; $("vImg").removeAttribute("src"); });
+$("viewer").addEventListener("cancel", () => { ptzCall({ action: "stop" }); ptzCam = null; stopViewer(); });
 $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
 $("form").addEventListener("submit", async (ev) => {
