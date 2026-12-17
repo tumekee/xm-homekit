@@ -51,6 +51,7 @@ export const PAGE = `<!doctype html>
 </dialog>
 <dialog id="feedDlg" style="width:min(720px,96vw)">
   <div class="row"><div class="name grow" id="fTitle"></div><button id="fClose">Close</button></div>
+  <div class="row" style="margin-top:10px"><button class="primary" id="fAdd">Add to Home Assistant</button><span class="hint grow" id="fMsg">Adds this camera for you. Or do it by hand with the steps below.</span></div>
   <label>Live picture address (MJPEG)</label><input id="fMjpg" readonly>
   <label>Still picture address</label><input id="fJpg" readonly>
   <div class="hint">Keep these private: anyone who has them can see this camera. They only work from the Home Assistant machine itself.</div>
@@ -177,6 +178,15 @@ function showFeed(c) {
   const url = (ext) => "http://127.0.0.1:" + f.port + "/cam/" + encodeURIComponent(c.name) + "." + ext + "?token=" + f.token;
   $("fTitle").textContent = c.name + " on a Home Assistant dashboard";
   $("fMjpg").value = url("mjpg"); $("fJpg").value = url("jpg");
+  $("fMsg").textContent = "Adds this camera for you. Or do it by hand with the steps below.";
+  $("fAdd").disabled = false;
+  $("fAdd").onclick = async () => {
+    $("fAdd").disabled = true; $("fMsg").textContent = "Adding…";
+    try {
+      const r = await api("POST", "api/cameras/" + encodeURIComponent(c.name) + "/add-to-home-assistant");
+      $("fMsg").textContent = (r.already ? "Already in Home Assistant as " : "Added to Home Assistant as ") + r.entity_id + ". Now add it to a dashboard (Picture entity card), or look in the Overview.";
+    } catch (e) { $("fMsg").textContent = e.message; $("fAdd").disabled = false; }
+  };
   $("feedDlg").showModal();
 }
 for (const id of ["fMjpg", "fJpg"]) $(id).addEventListener("focus", (e) => e.target.select());

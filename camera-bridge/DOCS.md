@@ -59,7 +59,7 @@ The always-on connection decodes the video at a low rate; for cameras with a ver
 
 ## Cameras on a Home Assistant dashboard
 
-Press **Dashboard** on a camera to get two private addresses and the steps to add the camera with Home Assistant's **MJPEG IP Camera** integration, then show it with a Picture entity card. The addresses only work from the Home Assistant machine itself (`127.0.0.1`, port 8100) and contain a secret token that is made once and kept in the data folder.
+Press **Dashboard** on a camera, then **Add to Home Assistant**: the app sets up Home Assistant's **MJPEG IP Camera** integration for it (a `camera.` entity). If Home Assistant refuses, the same window shows the two private addresses and the steps to do it by hand. Then show it with a Picture entity card, or find it in the auto-generated Overview. The addresses only work from the Home Assistant machine itself (`127.0.0.1`, port 8100) and contain a secret token that is made once and kept in the data folder.
 
 ## Setting up a camera
 

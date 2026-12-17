@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { createFeedServer } from "./feed.js";
+import { addMjpegCamera } from "./ha-camera.js";
 import hap from "hap-nodejs";
 import { createAlarmServer } from "./alarm.js";
 import { CameraRegistry } from "./cameras.js";
@@ -100,6 +101,13 @@ const webServer = createWebServer({
   logs: () => recent,
   log,
   ffmpegPath,
+  addToHomeAssistant: async (name) => {
+    manager.viewUrl(name); // throws if there is no such camera
+    const addr = (ext) => `http://127.0.0.1:${feedPort}/cam/${encodeURIComponent(name)}.${ext}?token=${feedToken}`;
+    const r = await addMjpegCamera({ name, mjpegUrl: addr("mjpg"), stillUrl: addr("jpg"), token: process.env.SUPERVISOR_TOKEN });
+    log("info", `${name}: ${r.already ? "already in Home Assistant" : "added to Home Assistant"} as ${r.entity_id}`);
+    return r;
+  },
 });
 
 let closing = false;

@@ -28,7 +28,7 @@ function readJson(req) {
   });
 }
 
-export function createWebServer({ manager, port, host = "127.0.0.1", allow = null, info, logs, log, ffmpegPath = "ffmpeg" }) {
+export function createWebServer({ manager, port, host = "127.0.0.1", allow = null, info, logs, log, ffmpegPath = "ffmpeg", addToHomeAssistant = async () => { throw new Error("Not available."); } }) {
   const warned = new Set();
   const send = (res, code, body, type = "application/json") => {
     res.writeHead(code, {
@@ -66,6 +66,8 @@ export function createWebServer({ manager, port, host = "127.0.0.1", allow = nul
       if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) {
         return send(res, 415, { error: "Expected JSON." });
       }
+      const ha = req.method === "POST" && path.match(/^\/api\/cameras\/([^/]+)\/add-to-home-assistant$/);
+      if (ha) return send(200, await addToHomeAssistant(decodeURIComponent(ha[1])));
       const m = path.match(/^\/api\/cameras(?:\/([^/]+))?(\/test-motion)?$/);
       if (m) {
         const name = m[1] ? decodeURIComponent(m[1]) : null;
