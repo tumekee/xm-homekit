@@ -50,6 +50,9 @@ export function validateCamera(raw, existing = []) {
     if (!Number.isInteger(sensitivity) || sensitivity < 1 || sensitivity > 10) err("Picture motion sensitivity must be a whole number from 1 to 10.");
   }
 
+  const ha_name = str(raw.ha_name);
+  if (ha_name.length > 60 || /[\u0000-\u001f]/.test(ha_name)) err("Dashboard name must be 1 to 60 characters.");
+
   const pin = str(raw.pin);
   if (pin && (!/^\d{3}-\d{2}-\d{3}$/.test(pin) || BAD_PINS.has(pin))) err("Pairing code must look like 031-45-154 (and not be a trivial code).");
 
@@ -57,6 +60,7 @@ export function validateCamera(raw, existing = []) {
   if (alarm_id) cam.alarm_id = alarm_id;
   if (ha_entity) cam.ha_entity = ha_entity;
   Object.assign(cam, secs);
+  if (ha_name) cam.ha_name = ha_name;
   if (on(raw.fast_start)) cam.fast_start = true;
   if (on(raw.video_motion)) cam.video_motion = true;
   if (sensitivity !== undefined) cam.motion_sensitivity = sensitivity;

@@ -80,6 +80,7 @@ export const PAGE = `<!doctype html>
   <label class="check"><input type="checkbox" id="f_fast_start"> Fast start: keep a connection open so live view and the Home app picture appear at once (video only, no sound)</label>
   <label class="check"><input type="checkbox" id="f_video_motion"> Motion from the picture: for cameras that send no alarm (watches the video for movement)</label>
   <div class="row"><div class="grow"><input id="f_motion_sensitivity" type="number" min="1" max="10" placeholder="Sensitivity 1-10 (default 5)"><div class="hint">Picture motion sensitivity: higher notices smaller movement, and false alarms rise too</div></div></div>
+  <label>Name on the Home Assistant dashboard (optional; blank = the camera name)</label><input id="f_ha_name" maxlength="60" placeholder="e.g. Cat feeder">
   <label>Pairing code (optional)</label><input id="f_pin" placeholder="031-45-154">
   <div class="err" id="err"></div>
   <div class="row" style="margin-top:8px"><span class="grow"></span><button type="button" id="cancel">Cancel</button><button class="primary" id="save" type="submit">Save</button></div>
@@ -157,6 +158,7 @@ function openForm(cam, alarmId) {
   $("f_alarm_id").value = cam ? cam.alarm_id : alarmId || "";
   $("f_ha_entity").value = cam ? cam.ha_entity : "";
   for (const k of ["hold", "min", "max"]) $("f_" + k + "_seconds").value = cam ? cam[k + "_seconds"] : "";
+  $("f_ha_name").value = cam ? cam.ha_name : "";
   $("f_fast_start").checked = !!(cam && cam.fast_start);
   $("f_video_motion").checked = !!(cam && cam.video_motion);
   $("f_motion_sensitivity").value = cam ? cam.motion_sensitivity : "";
@@ -198,7 +200,7 @@ $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, fast_start: $("f_fast_start").checked, video_motion: $("f_video_motion").checked, motion_sensitivity: $("f_motion_sensitivity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
+  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, ha_name: $("f_ha_name").value, fast_start: $("f_fast_start").checked, video_motion: $("f_video_motion").checked, motion_sensitivity: $("f_motion_sensitivity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
   $("save").disabled = true;
   try {
     if (editing) await api("PUT", "api/cameras/" + encodeURIComponent(editing), body); else await api("POST", "api/cameras", body);

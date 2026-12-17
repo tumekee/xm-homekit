@@ -47,6 +47,7 @@ Each camera can override these three numbers on the Cameras page (Edit); leave a
 | Home Assistant motion sensor | For cameras that send no alarm (e.g. Axis): an entity such as `binary_sensor.front_motion`. Motion is on while it is `on` or `Detected`. |
 | Main stream address | `rtsp://…` used for recording. |
 | Live view stream address | Optional lighter stream for live view. |
+| Name on the Home Assistant dashboard | Optional. Blank = the camera's name. |
 | Pairing code | Optional, format `123-45-678` (default `031-45-154`). |
 
 ### Fast start and motion from the picture
@@ -62,7 +63,9 @@ The always-on connection decodes the video at a low rate; for cameras with a ver
 
 Press **Dashboard** on a camera, then **Add to Home Assistant**: the app sets up Home Assistant's **MJPEG IP Camera** integration for it (a `camera.` entity). If Home Assistant refuses, the same window shows the two private addresses and the steps to do it by hand. Then show it with a Picture entity card, or find it in the auto-generated Overview.
 
-This happens **automatically** (option `dashboard_auto_add`, on by default): about 20 seconds after the app starts, and whenever you add a camera, every camera is added to Home Assistant; removing a camera here removes it there too. The button is for retrying or turning the option back on after you switched it off. Failures are written to the app log. The addresses only work from the Home Assistant machine itself (`127.0.0.1`, port 8100) and contain a secret token that is made once and kept in the data folder.
+This happens **automatically** (option `dashboard_auto_add`, on by default): about 20 seconds after the app starts, and whenever you add a camera, every camera is added to Home Assistant; removing a camera here removes it there too. The button is for retrying or turning the option back on after you switched it off. Failures are written to the app log.
+
+In Home Assistant the camera is named after the camera here. To show a different name on the dashboard, fill in **Name on the Home Assistant dashboard** in the camera's Edit form; the camera is renamed in Home Assistant when you save (its entity id follows, for example `camera.cat_bowl`). The addresses only work from the Home Assistant machine itself (`127.0.0.1`, port 8100) and contain a secret token that is made once and kept in the data folder.
 
 ## Setting up a camera
 

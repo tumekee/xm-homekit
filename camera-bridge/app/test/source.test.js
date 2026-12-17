@@ -214,3 +214,22 @@ test("manager tells the app when a camera is added or removed", async () => {
   await mgr.remove("A");
   assert.deepEqual(events, [["added", "A"], ["removed", "A"]]);
 });
+
+test("dashboard name: optional, trimmed, falls back to the camera name, and edits notify the app", async () => {
+  const events = [];
+  const mgr = new CameraManager({
+    store: { load: () => [], save: () => {} },
+    registry: new CameraRegistry([], () => {}),
+    makeHomeKit: () => ({ publish() {}, setMotion() {}, shutdown: async () => {}, destroy: async () => {}, status: () => ({}) }),
+    log: () => {},
+    onUpdated: (n) => events.push(["updated", n]),
+  });
+  mgr.add({ name: "Cat feeder", rtsp_url: "rtsp://x/1" });
+  assert.equal(mgr.displayName("Cat feeder"), "Cat feeder");
+  await mgr.update("Cat feeder", { ha_name: "  Cat bowl  " });
+  assert.equal(mgr.displayName("Cat feeder"), "Cat bowl");
+  await mgr.update("Cat feeder", { ha_name: "" });
+  assert.equal(mgr.displayName("Cat feeder"), "Cat feeder");
+  assert.deepEqual(events, [["updated", "Cat feeder"], ["updated", "Cat feeder"]]);
+  assert.throws(() => validateCamera({ name: "A", rtsp_url: "rtsp://x/1", ha_name: "x".repeat(61) }), /Dashboard name/);
+});

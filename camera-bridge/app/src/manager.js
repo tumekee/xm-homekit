@@ -7,7 +7,8 @@ export class CameraManager {
    * makeHomeKit(camera, source) must return { publish, setMotion, shutdown, destroy, status }.
    * makeSource(camera) may return a started-on-demand source (fast start / picture motion) or null.
    */
-  constructor({ store, registry, makeHomeKit, makeSource = () => null, log, seed = [], onAdded = () => {}, onRemoved = () => {} }) {
+  constructor({ store, registry, makeHomeKit, makeSource = () => null, log, seed = [], onAdded = () => {}, onUpdated = () => {}, onRemoved = () => {} }) {
+    this.onUpdated = onUpdated;
     this.onAdded = onAdded; // called after a camera is added or removed while running (not at startup)
     this.onRemoved = onRemoved;
     this.store = store;
@@ -69,6 +70,7 @@ export class CameraManager {
     if (patch && "alarm_id" in patch && !patch.alarm_id) delete merged.alarm_id;
     if (patch && "pin" in patch && !patch.pin) delete merged.pin;
     if (patch && "ha_entity" in patch && !patch.ha_entity) delete merged.ha_entity;
+    if (patch && "ha_name" in patch && !patch.ha_name) delete merged.ha_name;
     for (const k of ["hold_seconds", "min_seconds", "max_seconds", "motion_sensitivity"]) {
       if (patch && k in patch && (patch[k] === "" || patch[k] === null)) delete merged[k]; // blank = back to the default
     }
@@ -90,6 +92,7 @@ export class CameraManager {
     this.hk.set(name, hk);
     this.store.save(this.cameras);
     this.log("info", `${name}: settings changed`);
+    this.onUpdated(name);
     return this.#view(cam);
   }
 
@@ -103,6 +106,12 @@ export class CameraManager {
     this.store.save(this.cameras);
     this.log("info", `${name}: removed`);
     this.onRemoved(name);
+  }
+
+  /** The name a camera has on the Home Assistant dashboard: its own setting, else the camera's name. */
+  displayName(name) {
+    const cam = this.#find(name);
+    return cam.ha_name || cam.name;
   }
 
   /** The stream address to show a camera on the web page (never sent to the browser). */
@@ -134,6 +143,7 @@ export class CameraManager {
       name: cam.name,
       alarm_id: cam.alarm_id ?? "",
       ha_entity: cam.ha_entity ?? "",
+      ha_name: cam.ha_name ?? "",
       hold_seconds: cam.hold_seconds ?? "",
       min_seconds: cam.min_seconds ?? "",
       max_seconds: cam.max_seconds ?? "",

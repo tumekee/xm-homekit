@@ -49,6 +49,7 @@ const registry = new CameraRegistry([], log, smoothing);
 let haSyncReady = false; // set once the dashboard feed exists (cameras imported at startup are synced then)
 const manager = new CameraManager({
   onAdded: (name) => haSyncReady && queueHa(`${name}: could not add to Home Assistant automatically`, () => addToHa(name)),
+  onUpdated: (name) => haSyncReady && queueHa(`${name}: could not update in Home Assistant`, () => addToHa(name)),
   onRemoved: (name) => haSyncReady && queueHa(`${name}: could not remove from Home Assistant`, () => removeFromHa(name)),
   store: new CameraStore(dataDir),
   registry,
@@ -97,11 +98,28 @@ const feedServer = createFeedServer({ manager, token: feedToken, port: feedPort,
 // Every camera also appears in Home Assistant (MJPEG IP Camera integration), added and removed automatically.
 const autoAddToHa = process.env.DASHBOARD_AUTO_ADD !== "false";
 const feedAddr = (name, ext) => `http://127.0.0.1:${feedPort}/cam/${encodeURIComponent(name)}.${ext}?token=${feedToken}`;
+// Which Home Assistant entry belongs to which camera (so a custom dashboard name can be found again).
+const entriesFile = join(dataDir, "ha-entries.json");
+let haEntries = {};
+try {
+  haEntries = JSON.parse(readFileSync(entriesFile, "utf8"));
+} catch {
+  haEntries = {};
+}
+const saveHaEntries = () => {
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(entriesFile, JSON.stringify(haEntries, null, 2), { mode: 0o600 });
+};
 async function addToHa(name) {
-  manager.viewUrl(name); // throws if there is no such camera
+  const displayName = manager.displayName(name); // throws if there is no such camera
   try {
-    const r = await addMjpegCamera({ name, mjpegUrl: feedAddr(name, "mjpg"), stillUrl: feedAddr(name, "jpg"), token: process.env.SUPERVISOR_TOKEN });
+    const r = await addMjpegCamera({ name, displayName, knownEntryId: haEntries[name], mjpegUrl: feedAddr(name, "mjpg"), stillUrl: feedAddr(name, "jpg"), token: process.env.SUPERVISOR_TOKEN });
+    if (r.entry_id && haEntries[name] !== r.entry_id) {
+      haEntries[name] = r.entry_id;
+      saveHaEntries();
+    }
     log("info", `${name}: ${r.already ? "already in Home Assistant" : "added to Home Assistant"} as ${r.entity_id}`);
+    if (r.note) log("warning", `${name}: ${r.note}`);
     return r;
   } catch (e) {
     log("warning", `${name}: not added to Home Assistant: ${e.message}`);
@@ -109,7 +127,10 @@ async function addToHa(name) {
   }
 }
 async function removeFromHa(name) {
-  if (await removeMjpegCamera({ name, token: process.env.SUPERVISOR_TOKEN })) log("info", `${name}: removed from Home Assistant`);
+  const removed = await removeMjpegCamera({ name, knownEntryId: haEntries[name], mjpegUrl: feedAddr(name, "mjpg"), token: process.env.SUPERVISOR_TOKEN });
+  delete haEntries[name];
+  saveHaEntries();
+  if (removed) log("info", `${name}: removed from Home Assistant`);
 }
 let haChain = Promise.resolve(); // one Home Assistant change at a time
 function queueHa(what, fn) {

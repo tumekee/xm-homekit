@@ -35,7 +35,7 @@ export class CameraRegistry extends EventEmitter {
   update(name, cam) {
     const c = this.cameras.find((x) => x.name === name);
     if (!c) return;
-    for (const k of ["alarm_id", "ha_entity", "rtsp_url", "live_url", "pin", "hold_seconds", "min_seconds", "max_seconds", "video_motion", "fast_start", "motion_sensitivity"]) delete c[k];
+    for (const k of ["alarm_id", "ha_entity", "rtsp_url", "live_url", "pin", "hold_seconds", "min_seconds", "max_seconds", "video_motion", "fast_start", "motion_sensitivity", "ha_name"]) delete c[k];
     Object.assign(c, cam);
   }
 
