@@ -12,6 +12,7 @@ import { importCameras } from "./import.js";
 import { watchHaMotion } from "./ha-motion.js";
 import { createHomeKitCamera } from "./homekit.js";
 import { CameraSource } from "./source.js";
+import { XmPtz } from "./ptz.js";
 import { createWebServer } from "./web.js";
 import { scrub } from "./util.js";
 
@@ -53,7 +54,12 @@ const manager = new CameraManager({
   onRemoved: (name) => haSyncReady && queueHa(`${name}: could not remove from Home Assistant`, () => removeFromHa(name)),
   store: new CameraStore(dataDir),
   registry,
-  makeHomeKit: (cam, source) => createHomeKitCamera({ camera: cam, ffmpegPath, log, source }),
+  makeHomeKit: (cam, source, ptz) => createHomeKitCamera({ camera: cam, ffmpegPath, log, source, ptz }),
+  // Pan / tilt / zoom, for cameras that have a PTZ address saved (logs in only when first used).
+  makePtz: (cam) =>
+    cam.ptz
+      ? new XmPtz({ host: cam.ptz.host, port: cam.ptz.port, user: cam.ptz.user, password: cam.ptz.password, channel: cam.ptz.channel, log: (l, m) => log(l, `${cam.name}: PTZ: ${m}`) })
+      : null,
   // One always-on connection for cameras that use fast start and/or picture motion.
   makeSource: (cam) =>
     cam.fast_start || cam.video_motion
@@ -167,6 +173,7 @@ for (const sig of ["SIGTERM", "SIGINT"]) {
     webServer.close();
     feedServer.close();
     manager.sources.forEach((s) => s.stop());
+    await Promise.allSettled([...manager.ptzs.values()].map((p) => p.close())); // stop any move, log out
     await Promise.allSettled([...manager.hk.values()].map((h) => h.shutdown()));
     process.exit(0);
   });

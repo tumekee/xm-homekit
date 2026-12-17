@@ -34,6 +34,9 @@ export const PAGE = `<!doctype html>
   .err { color: var(--bad); margin-top: 10px; min-height: 1.3em; font-size: 14px; }
   .qrbox { margin-top: 10px; align-items: flex-start; } .qrbox img { background: #fff; padding: 6px; border-radius: 8px; }
   .empty { color: var(--muted); padding: 18px; text-align: center; }
+  .pad { display: grid; grid-template-columns: repeat(3, 52px); gap: 4px; }
+  .pad button { height: 52px; padding: 0; touch-action: none; user-select: none; }
+  #vPtz button { touch-action: none; user-select: none; }
 </style></head>
 <body><main>
   <div class="row"><div class="grow"><h1>Cameras in Apple Home</h1><p class="sub" id="sub">Loading…</p></div>
@@ -48,6 +51,14 @@ export const PAGE = `<!doctype html>
   <div class="row"><div class="name grow" id="vTitle"></div><button id="vClose">Close</button></div>
   <img id="vImg" alt="Live video" style="width:100%;margin-top:10px;border-radius:8px;background:#000;min-height:200px">
   <div class="hint">Live view for checking the camera. Video is lower quality than in the Home app, and stops when you close this.</div>
+  <div id="vPtz" style="display:none;margin-top:12px">
+    <div class="row" style="align-items:flex-start;gap:22px">
+      <div class="pad"><span></span><button id="pUp" title="Tilt up">&#9650;</button><span></span><button id="pLeft" title="Pan left">&#9664;</button><span></span><button id="pRight" title="Pan right">&#9654;</button><span></span><button id="pDown" title="Tilt down">&#9660;</button><span></span></div>
+      <div class="row" style="flex-direction:column;align-items:stretch"><button id="pIn" title="Zoom in">Zoom +</button><button id="pOut" title="Zoom out">Zoom &minus;</button></div>
+      <div class="grow"><div class="row" id="pPresets"></div><div class="row" style="margin-top:8px"><button id="pSave">Save where it points as a preset…</button></div></div>
+    </div>
+    <div class="hint" id="vPtzMsg">Hold a button to move; let go to stop.</div>
+  </div>
 </dialog>
 <dialog id="feedDlg" style="width:min(720px,96vw)">
   <div class="row"><div class="name grow" id="fTitle"></div><button id="fClose">Close</button></div>
@@ -81,6 +92,14 @@ export const PAGE = `<!doctype html>
   <label class="check"><input type="checkbox" id="f_video_motion"> Motion from the picture: for cameras that send no alarm (watches the video for movement)</label>
   <div class="row"><div class="grow"><input id="f_motion_sensitivity" type="number" min="1" max="10" placeholder="Sensitivity 1-10 (default 5)"><div class="hint">Picture motion sensitivity: higher notices smaller movement, and false alarms rise too</div></div></div>
   <label>Name on the Home Assistant dashboard (optional; blank = the camera name)</label><input id="f_ha_name" maxlength="60" placeholder="e.g. Cat feeder">
+  <label>Pan / tilt / zoom (optional, for a camera that moves)</label>
+  <div class="hint">Behind the NVR: its address (e.g. 10.1.1.90) and the camera's channel number there (the first channel is 0). Or the camera's own address with channel 0. It only logs in when you use it.</div>
+  <div class="row"><div class="grow"><input id="f_ptz_host" placeholder="Address, e.g. 10.1.1.90"></div><div style="width:110px"><input id="f_ptz_channel" type="number" min="0" max="31" placeholder="Channel"></div></div>
+  <div class="row" style="margin-top:6px"><div class="grow"><input id="f_ptz_user" placeholder="User name" autocomplete="off"></div><div class="grow"><input id="f_ptz_password" type="password" placeholder="Password" autocomplete="new-password"></div></div>
+  <div class="hint" id="h_ptz_pw"></div>
+  <input id="f_ptz_presets" style="margin-top:6px" placeholder="Presets, e.g. Gate=1, Coop=2 (name = the camera's preset number)">
+  <label class="check"><input type="checkbox" id="f_ptz_buttons"> Show the presets, Look left / right / up / down and Zoom as buttons in the Home app</label>
+  <label class="check"><input type="checkbox" id="f_ptz_tilt"> Also try HomeKit's tilt-angle control (experimental: the Home app may ignore it)</label>
   <label>Pairing code (optional)</label><input id="f_pin" placeholder="031-45-154">
   <div class="err" id="err"></div>
   <div class="row" style="margin-top:8px"><span class="grow"></span><button type="button" id="cancel">Cancel</button><button class="primary" id="save" type="submit">Save</button></div>
@@ -163,14 +182,43 @@ function openForm(cam, alarmId) {
   $("f_video_motion").checked = !!(cam && cam.video_motion);
   $("f_motion_sensitivity").value = cam ? cam.motion_sensitivity : "";
   const d = lastInfo.smoothing; $("dflt").textContent = d ? "(hold " + d.hold + ", min " + d.min + ", max " + d.max + ")" : "";
+  const pz = cam && cam.ptz;
+  $("f_ptz_host").value = pz ? pz.host : ""; $("f_ptz_channel").value = pz ? pz.channel : "";
+  $("f_ptz_user").value = pz ? pz.user : ""; $("f_ptz_password").value = "";
+  $("f_ptz_presets").value = pz ? pz.presetText : "";
+  $("f_ptz_buttons").checked = pz ? pz.buttons : true; $("f_ptz_tilt").checked = pz ? pz.tilt : true;
+  $("h_ptz_pw").textContent = pz && pz.hasPassword ? "Password is saved. Leave the box empty to keep it. Clear the address to remove PTZ." : "";
   $("f_rtsp_url").value = ""; $("f_live_url").value = ""; $("f_pin").value = cam ? cam.pin : "";
   $("f_rtsp_url").required = !cam;
   $("h_rtsp").textContent = cam ? "Currently " + cam.rtsp_url + ". Leave blank to keep it." : "";
   $("err").textContent = "";
   $("dlg").showModal();
 }
+let ptzCam = null; // camera the pad controls, while the viewer is open
+let ptzChain = Promise.resolve(); // commands go out one after another, so "stop" can never overtake "move"
+function ptzCall(body) {
+  const name = ptzCam;
+  if (!name) return ptzChain;
+  ptzChain = ptzChain.then(() => api("POST", "api/cameras/" + encodeURIComponent(name) + "/ptz", body)).then(() => { $("vPtzMsg").textContent = "Hold a button to move; let go to stop."; }, (e) => { $("vPtzMsg").textContent = e.message; });
+  return ptzChain;
+}
+function holdToMove(id, dir) {
+  const b = $(id); let down = false;
+  const end = () => { if (down) { down = false; ptzCall({ action: "stop" }); } };
+  b.addEventListener("pointerdown", (ev) => { ev.preventDefault(); try { b.setPointerCapture(ev.pointerId); } catch (e) {} down = true; ptzCall({ action: "move", direction: dir }); });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(t, end);
+}
+for (const [id, dir] of [["pUp", "up"], ["pDown", "down"], ["pLeft", "left"], ["pRight", "right"], ["pIn", "zoomin"], ["pOut", "zoomout"]]) holdToMove(id, dir);
+$("pSave").onclick = () => {
+  const n = prompt("Save where the camera is pointing now as preset number (1 to 255).\\nThis replaces whatever that preset held before.");
+  if (n && /^\\d+$/.test(n.trim())) ptzCall({ action: "save-preset", number: Number(n.trim()) }).then(() => { if ($("vPtzMsg").textContent.indexOf("Hold") === 0) $("vPtzMsg").textContent = "Saved as preset " + n.trim() + "."; });
+};
 function watch(c) {
   $("vTitle").textContent = c.name;
+  ptzCam = c.ptz ? c.name : null;
+  $("vPtz").style.display = c.ptz ? "" : "none";
+  const pr = $("pPresets"); pr.replaceChildren();
+  if (c.ptz) for (const p of c.ptz.presets) pr.append(h("button", { onclick: () => ptzCall({ action: "preset", number: p.number }) }, p.name));
   $("vImg").src = base + "api/cameras/" + encodeURIComponent(c.name) + "/stream.mjpg";
   $("viewer").showModal();
 }
@@ -193,14 +241,15 @@ function showFeed(c) {
 }
 for (const id of ["fMjpg", "fJpg"]) $(id).addEventListener("focus", (e) => e.target.select());
 $("fClose").onclick = () => $("feedDlg").close();
-function stopWatching() { $("vImg").removeAttribute("src"); $("viewer").close(); } // dropping the picture ends the stream
+function stopWatching() { ptzCall({ action: "stop" }); ptzCam = null; $("vImg").removeAttribute("src"); $("viewer").close(); } // dropping the picture ends the stream
 $("vClose").onclick = stopWatching;
-$("viewer").addEventListener("cancel", () => $("vImg").removeAttribute("src"));
+$("viewer").addEventListener("cancel", () => { ptzCall({ action: "stop" }); ptzCam = null; $("vImg").removeAttribute("src"); });
 $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, ha_name: $("f_ha_name").value, fast_start: $("f_fast_start").checked, video_motion: $("f_video_motion").checked, motion_sensitivity: $("f_motion_sensitivity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value };
+  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, ha_name: $("f_ha_name").value, fast_start: $("f_fast_start").checked, video_motion: $("f_video_motion").checked, motion_sensitivity: $("f_motion_sensitivity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value,
+    ptz: $("f_ptz_host").value.trim() ? { host: $("f_ptz_host").value, channel: $("f_ptz_channel").value, user: $("f_ptz_user").value, password: $("f_ptz_password").value, presets: $("f_ptz_presets").value, buttons: $("f_ptz_buttons").checked, tilt: $("f_ptz_tilt").checked } : null };
   $("save").disabled = true;
   try {
     if (editing) await api("PUT", "api/cameras/" + encodeURIComponent(editing), body); else await api("POST", "api/cameras", body);

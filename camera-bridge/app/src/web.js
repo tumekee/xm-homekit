@@ -67,7 +67,9 @@ export function createWebServer({ manager, port, host = "127.0.0.1", allow = nul
         return send(res, 415, { error: "Expected JSON." });
       }
       const ha = req.method === "POST" && path.match(/^\/api\/cameras\/([^/]+)\/add-to-home-assistant$/);
-      if (ha) return send(200, await addToHomeAssistant(decodeURIComponent(ha[1])));
+      if (ha) return send(res, 200, await addToHomeAssistant(decodeURIComponent(ha[1])));
+      const ptz = req.method === "POST" && path.match(/^\/api\/cameras\/([^/]+)\/ptz$/);
+      if (ptz) return send(res, 200, await manager.ptzCommand(decodeURIComponent(ptz[1]), await readJson(req)));
       const m = path.match(/^\/api\/cameras(?:\/([^/]+))?(\/test-motion)?$/);
       if (m) {
         const name = m[1] ? decodeURIComponent(m[1]) : null;

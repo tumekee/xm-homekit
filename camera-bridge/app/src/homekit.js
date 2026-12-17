@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import hap from "hap-nodejs";
 import { StreamingDelegate } from "./streaming.js";
 import { RecordingDelegate } from "./recording.js";
+import { addPtzServices } from "./ptz-homekit.js";
 
 const {
   Accessory, Categories, CameraController, Characteristic, uuid,
@@ -22,7 +23,7 @@ export function usernameFor(name) {
   return bytes.map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(":");
 }
 
-export function createHomeKitCamera({ camera, ffmpegPath, log, source = null }) {
+export function createHomeKitCamera({ camera, ffmpegPath, log, source = null, ptz = null }) {
   const name = camera.name;
   const liveUrl = camera.live_url || camera.rtsp_url;
 
@@ -81,6 +82,10 @@ export function createHomeKitCamera({ camera, ffmpegPath, log, source = null }) 
     .setCharacteristic(Characteristic.Model, "IP camera")
     .setCharacteristic(Characteristic.SerialNumber, usernameFor(name).replace(/:/g, ""));
   accessory.configureController(controller);
+  if (ptz && camera.ptz) {
+    const what = addPtzServices({ accessory, camera, ptz, log });
+    if (what) log("info", `${name}: PTZ in HomeKit: ${what}`);
+  }
 
   const pincode = camera.pin || "031-45-154";
   // Four letters/digits that, with the pairing code, go into the QR code. Stable, so the QR never changes.

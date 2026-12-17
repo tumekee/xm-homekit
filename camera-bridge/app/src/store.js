@@ -12,6 +12,56 @@ const BAD_PINS = new Set([
 /** Show an address without its credentials: rtsp://cam/user=***... */
 export const maskUrl = (u) => (u ? scrub(u) : "");
 
+/** Presets as "Gate=1, Coop=2" (the form) or [{name, number}] (saved). */
+export function parsePresets(v, err) {
+  const items = Array.isArray(v) ? v : String(v ?? "").split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
+  if (items.length > 12) err("At most 12 presets.");
+  return items.map((it) => {
+    let name, number;
+    if (typeof it === "object" && it) ({ name, number } = it);
+    else {
+      const m = String(it).match(/^(.+?)\s*[=:]\s*(\d+)$/);
+      if (!m) err(`Preset "${it}" must look like Gate=1 (a name, then its preset number).`);
+      [name, number] = [m[1], m[2]];
+    }
+    name = String(name ?? "").trim();
+    number = Number(number);
+    if (!name || name.length > 30 || /[\u0000-\u001f=,]/.test(name)) err("Preset names are 1 to 30 characters, without = or commas.");
+    if (!Number.isInteger(number) || number < 1 || number > 255) err(`Preset number for "${name}" must be a whole number from 1 to 255.`);
+    return { name, number };
+  });
+}
+
+/** Optional pan/tilt/zoom settings: how to log in to the camera or NVR, and what to show in the Home app. */
+export function validatePtz(raw, err) {
+  if (!raw || typeof raw !== "object") return null;
+  const str = (v) => (typeof v === "string" ? v.trim() : "");
+  const host = str(raw.host);
+  if (!host) return null; // no address = no PTZ
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(host)) err("PTZ address must be an IP address or name, like 10.1.1.90.");
+  const user = str(raw.user);
+  if (!user || user.length > 40 || /[\u0000-\u001f]/.test(user)) err("PTZ user name is required (up to 40 characters).");
+  const password = typeof raw.password === "string" ? raw.password : "";
+  if (!password || password.length > 100 || /[\u0000-\u001f]/.test(password)) err("PTZ password is required (up to 100 characters).");
+  const whole = (v, d, lo, hi, label) => {
+    if (v === undefined || v === null || String(v).trim() === "") return d;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < lo || n > hi) err(`${label} must be a whole number from ${lo} to ${hi}.`);
+    return n;
+  };
+  const on = (v, d) => (v === undefined ? d : v === true || v === "true" || v === "on" || v === 1);
+  const ptz = {
+    host, user, password,
+    channel: whole(raw.channel, 0, 0, 31, "PTZ channel"),
+    presets: parsePresets(raw.presets, err),
+    buttons: on(raw.buttons, true),
+    tilt: on(raw.tilt, true),
+  };
+  const port = whole(raw.port, 80, 1, 65535, "PTZ port");
+  if (port !== 80) ptz.port = port;
+  return ptz;
+}
+
 /** Check and clean one camera. `existing` = the other cameras' names (to refuse duplicates). */
 export function validateCamera(raw, existing = []) {
   const err = (m) => {
@@ -56,7 +106,10 @@ export function validateCamera(raw, existing = []) {
   const pin = str(raw.pin);
   if (pin && (!/^\d{3}-\d{2}-\d{3}$/.test(pin) || BAD_PINS.has(pin))) err("Pairing code must look like 031-45-154 (and not be a trivial code).");
 
+  const ptz = validatePtz(raw.ptz, err);
+
   const cam = { name, rtsp_url };
+  if (ptz) cam.ptz = ptz;
   if (alarm_id) cam.alarm_id = alarm_id;
   if (ha_entity) cam.ha_entity = ha_entity;
   Object.assign(cam, secs);

@@ -59,6 +59,18 @@ Two optional boxes under **Picture options** in the camera's Edit form. Both use
 
 The always-on connection decodes the video at a low rate; for cameras with a very large picture, point the **live view stream address** at a lighter stream.
 
+### Pan, tilt and zoom (PTZ)
+
+For a camera that moves, fill in **Pan / tilt / zoom** in its Edit form:
+
+- **Address and channel.** Behind an NVR, the NVR's address (for example `10.1.1.90`) and the channel the camera is on there (the first channel is 0). Or the camera's own address with channel 0.
+- **User name and password** of the NVR or camera. The password is stored with the other settings, never shown again (leave the box empty on later edits to keep it), and only used to log in when you press a PTZ button. If the device refuses the login, the app does **not** try again until you save the PTZ settings, so a wrong password cannot lock the account.
+- **Presets**, optional: `Gate=1, Coop=2` (a name, then the preset number stored in the camera). In the Watch window, **Save where it points as a preset…** stores the current view under a number.
+
+Then in **Watch**: arrows and Zoom buttons (hold to move, let go to stop; a move also stops by itself after 10 seconds) and one button per preset.
+
+In the **Home app** the camera gets buttons: your presets and Look left / right / up / down and Zoom in / out. Tap one and it runs a short move. They also work in automations and with Siri. Apple's Home app has no joystick for cameras, so this is the way to move one from there. Tick **Also try HomeKit's tilt-angle control** (experimental) to add HomeKit's own Camera Control service with horizontal and vertical tilt angles; other HomeKit apps may show sliders for it, the Home app may ignore it. Changing which buttons exist may need the Home app reopened to show them.
+
 ## Cameras on a Home Assistant dashboard
 
 Press **Dashboard** on a camera, then **Add to Home Assistant**: the app sets up Home Assistant's **MJPEG IP Camera** integration for it (a `camera.` entity). If Home Assistant refuses, the same window shows the two private addresses and the steps to do it by hand. Then show it with a Picture entity card, or find it in the auto-generated Overview.

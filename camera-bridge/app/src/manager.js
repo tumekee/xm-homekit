@@ -7,7 +7,9 @@ export class CameraManager {
    * makeHomeKit(camera, source) must return { publish, setMotion, shutdown, destroy, status }.
    * makeSource(camera) may return a started-on-demand source (fast start / picture motion) or null.
    */
-  constructor({ store, registry, makeHomeKit, makeSource = () => null, log, seed = [], onAdded = () => {}, onUpdated = () => {}, onRemoved = () => {} }) {
+  constructor({ store, registry, makeHomeKit, makeSource = () => null, makePtz = () => null, log, seed = [], onAdded = () => {}, onUpdated = () => {}, onRemoved = () => {} }) {
+    this.makePtz = makePtz; // makePtz(camera) returns pan/tilt/zoom control (see ptz.js) or null
+    this.ptzs = new Map();
     this.onUpdated = onUpdated;
     this.onAdded = onAdded; // called after a camera is added or removed while running (not at startup)
     this.onRemoved = onRemoved;
@@ -34,7 +36,9 @@ export class CameraManager {
       source.start();
       this.sources.set(cam.name, source);
     }
-    const hk = this.make(cam, source);
+    const ptz = this.makePtz(cam);
+    if (ptz) this.ptzs.set(cam.name, ptz);
+    const hk = this.make(cam, source, ptz);
     hk.publish();
     this.hk.set(cam.name, hk);
   }
@@ -42,6 +46,24 @@ export class CameraManager {
   #down(name) {
     this.sources.get(name)?.stop();
     this.sources.delete(name);
+    this.ptzs.get(name)?.close().catch(() => {}); // stops any move and logs out
+    this.ptzs.delete(name);
+  }
+
+  /** Pan / tilt / zoom a camera: { action: "move" | "stop" | "nudge" | "preset" | "save-preset", ... }. */
+  async ptzCommand(name, body = {}) {
+    this.#find(name);
+    const ptz = this.ptzs.get(name);
+    if (!ptz) throw new Error("This camera has no PTZ set up. Press Edit and fill in the PTZ section.");
+    switch (body.action) {
+      case "move": await ptz.start(body.direction, body.speed); break;
+      case "stop": await ptz.stop(); break;
+      case "nudge": await ptz.nudge(body.direction, Number(body.ms) || 500, body.speed); break;
+      case "preset": await ptz.gotoPreset(body.number); break;
+      case "save-preset": await ptz.setPreset(body.number); break;
+      default: throw new Error("Unknown PTZ action.");
+    }
+    return { ok: true };
   }
 
   #find(name) {
@@ -77,6 +99,10 @@ export class CameraManager {
     for (const k of ["fast_start", "video_motion"]) {
       if (patch && k in patch && !patch[k]) delete merged[k]; // unticked = off
     }
+    if (patch && "ptz" in patch) {
+      if (!patch.ptz?.host) delete merged.ptz; // blank address = no PTZ
+      else if (!patch.ptz.password && old.ptz) merged.ptz = { ...patch.ptz, password: old.ptz.password }; // blank = keep the saved password
+    }
     const cam = validateCamera(merged, this.cameras.filter((c) => c !== old).map((c) => c.name));
     await this.hk.get(name)?.shutdown(); // stops it, but keeps its pairing
     this.#down(name);
@@ -87,7 +113,9 @@ export class CameraManager {
       source.start();
       this.sources.set(name, source);
     }
-    const hk = this.make(cam, source);
+    const ptz = this.makePtz(cam);
+    if (ptz) this.ptzs.set(name, ptz);
+    const hk = this.make(cam, source, ptz);
     hk.publish();
     this.hk.set(name, hk);
     this.store.save(this.cameras);
@@ -151,6 +179,10 @@ export class CameraManager {
       video_motion: !!cam.video_motion,
       motion_sensitivity: cam.motion_sensitivity ?? "",
       source: this.sources.get(cam.name)?.connected ?? null,
+      // Never includes the password: the form shows "saved" and a blank box keeps it.
+      ptz: cam.ptz
+        ? { host: cam.ptz.host, port: cam.ptz.port ?? "", user: cam.ptz.user, channel: cam.ptz.channel, presets: cam.ptz.presets, presetText: cam.ptz.presets.map((p) => `${p.name}=${p.number}`).join(", "), buttons: !!cam.ptz.buttons, tilt: !!cam.ptz.tilt, hasPassword: !!cam.ptz.password }
+        : null,
       smoothing: live ? Object.fromEntries(Object.entries(this.registry.smoothing(live)).map(([k, v]) => [k, v / 1000])) : null,
       rtsp_url: maskUrl(cam.rtsp_url),
       live_url: maskUrl(cam.live_url),

@@ -1,6 +1,6 @@
 {
   "name": "camera-bridge",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "Camera alarm receiver and HomeKit Secure Video bridge for Home Assistant",
