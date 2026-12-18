@@ -66,6 +66,23 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(rest, "")
 
 
+class MatchTests(unittest.TestCase):
+    def test_exact_channel_wins_then_the_whole_device(self):
+        a = alarm.Alarm("CAM", 0, True, "x")
+        self.assertEqual(alarm.match_source(a, {"CAM", "CAM#0"}), "CAM#0")
+        self.assertEqual(alarm.match_source(a, {"CAM"}), "CAM", "added by hand with only its ID: any channel")
+        self.assertIsNone(alarm.match_source(a, {"CAM#1", "OTHER"}))
+        self.assertEqual(alarm.match_source(alarm.Alarm("CAM", None, True, "x"), {"CAM"}), "CAM")
+        self.assertIsNone(alarm.match_source(alarm.Alarm("CAM", None, True, "x"), {"CAM#0"}))
+
+    def test_typed_ids_are_tidied_like_received_ones(self):
+        self.assertEqual(alarm.clean_device_id("  623a270d\n"), "623a270d")
+        for bad in ("", None, "a#1", "x" * 101, "   "):
+            self.assertIsNone(alarm.clean_device_id(bad), bad)
+        self.assertEqual(alarm.source_key("N", 2), alarm.Alarm("N", 2, True, "x").key)
+        self.assertEqual(alarm.source_key("N", None), "N")
+
+
 class ServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_socket_split_writes_and_bad_bytes(self):
         got, ignored = [], []

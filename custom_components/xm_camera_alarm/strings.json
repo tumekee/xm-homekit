@@ -6,11 +6,13 @@
         "description": "Listens for the alarm push of Xiongmai-style cameras and recorders. Each camera, and each recorder channel, gets its own motion sensor the first time it sends an alarm.\n\nIn the camera's alarm server settings, enter this Home Assistant's address and the port below.",
         "data": {
           "port": "Port to listen on (TCP)",
-          "auto_off": "Switch a sensor off after this long without a new alarm"
+          "auto_off": "Switch a sensor off after this long without a new alarm",
+          "auto_add": "Add cameras automatically"
         },
         "data_description": {
           "port": "The cameras must be set to send to the same port. Default 15002.",
-          "auto_off": "Protects against a lost stop message. 0 = never switch off by itself."
+          "auto_off": "Protects against a lost stop message. 0 = never switch off by itself.",
+          "auto_add": "On: any camera that sends an alarm to this port gets a sensor. Off: only cameras you add by hand (Configure, Add a camera by hand)."
         }
       }
     },
@@ -22,18 +24,44 @@
     "step": {
       "init": {
         "title": "Chinese Camera Alarms",
+        "menu_options": {
+          "add_camera": "Add a camera by hand",
+          "settings": "Port, timing and automatic adding"
+        }
+      },
+      "settings": {
+        "title": "Settings",
         "data": {
           "port": "Port to listen on (TCP)",
-          "auto_off": "Switch a sensor off after this long without a new alarm"
+          "auto_off": "Switch a sensor off after this long without a new alarm",
+          "auto_add": "Add cameras automatically"
         },
         "data_description": {
           "port": "The cameras must be set to send to the same port.",
-          "auto_off": "Protects against a lost stop message. 0 = never switch off by itself."
+          "auto_off": "Protects against a lost stop message. 0 = never switch off by itself.",
+          "auto_add": "On: any camera that sends an alarm to this port gets a sensor. Off: only cameras you add by hand (Configure, Add a camera by hand)."
+        }
+      },
+      "add_camera": {
+        "title": "Add a camera by hand",
+        "description": "Creates the motion sensor now, before the camera has sent anything. Alarms are matched on the ID the camera reports: usually its serial number (camera web page, Device Info), otherwise its IP address or device name.",
+        "data": {
+          "device_id": "Camera ID (serial number, IP address or device name)",
+          "channel": "Channel (optional)",
+          "name": "Name (optional)"
+        },
+        "data_description": {
+          "device_id": "Must be exactly what the camera sends.",
+          "channel": "Leave empty for a single camera: it then takes that camera's alarms whatever channel they name. For a recorder, enter the channel (the first is 0) to get one sensor for that channel only.",
+          "name": "For example Front camera motion. Empty = Camera alarm plus the ID."
         }
       }
     },
     "error": {
-      "port_used": "Another entry of this integration already uses that port."
+      "port_used": "Another entry of this integration already uses that port.",
+      "invalid_id": "Enter the ID the camera reports (up to 100 characters, without #).",
+      "already_exists": "That camera already has a sensor.",
+      "too_many": "The limit of 64 cameras is reached."
     }
   }
 }

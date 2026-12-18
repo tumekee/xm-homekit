@@ -104,6 +104,31 @@ def normalize_alarm(obj: object, address: str = "") -> Alarm | None:
     return Alarm(device_id, channel, active, event, address)
 
 
+def clean_device_id(text: object) -> str | None:
+    """A device ID as typed by a person, tidied the same way as one from an alarm; None if unusable."""
+    device_id = _CONTROL.sub("", str(text or "")).strip()
+    if not device_id or len(device_id) > 100 or "#" in device_id:
+        return None
+    return device_id
+
+
+def source_key(device_id: str, channel: int | None) -> str:
+    """The key of a source: the device, or one channel of it."""
+    return device_id if channel is None else f"{device_id}#{channel}"
+
+
+def match_source(alarm: Alarm, known) -> str | None:
+    """Which known source an alarm belongs to: its exact channel first, else the device as a whole.
+
+    A camera added by hand with only its ID therefore takes that camera's alarms whatever channel they name.
+    """
+    if alarm.key in known:
+        return alarm.key
+    if alarm.channel is not None and alarm.device_id in known:
+        return alarm.device_id
+    return None
+
+
 def parse_alarms(text: str, address: str = "") -> list[Alarm]:
     """Every usable alarm found in a piece of text."""
     out = []

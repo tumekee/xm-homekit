@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
-from .alarm import Alarm, AlarmServer
+from .alarm import Alarm, AlarmServer, match_source, source_key
 from .const import DOMAIN, MAX_SOURCES
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,12 +30,14 @@ def signal_alarm(entry_id: str, key: str) -> str:
 class AlarmHub:
     """One listening port and the sources seen on it."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, port: int, auto_off: int) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, port: int, auto_off: int, auto_add: bool = True, manual: list[dict[str, Any]] | None = None) -> None:
         self.hass = hass
         self.entry = entry
         self.auto_off = auto_off
+        self.auto_add = auto_add
+        self._manual = manual or []
         self.server = AlarmServer(port, self._async_alarm, self._ignored)
-        # key -> {"device_id": str, "channel": int | None, "address": str}
+        # key -> {"device_id": str, "channel": int | None, "address": str, "name": str (only if added by hand)}
         self.sources: dict[str, dict[str, Any]] = {}
         self.async_add_source: Callable[[str], None] | None = None  # set by the sensor platform
         self._store: Store[dict[str, Any]] = Store(hass, 1, storage_key(entry.entry_id))
@@ -46,6 +48,12 @@ class AlarmHub:
         data = await self._store.async_load()
         if data and isinstance(data.get("sources"), dict):
             self.sources = data["sources"]
+        # Cameras added by hand exist whether or not they have ever sent an alarm.
+        for cam in self._manual:
+            key = source_key(cam["device_id"], cam.get("channel"))
+            source = self.sources.setdefault(key, {"device_id": cam["device_id"], "channel": cam.get("channel"), "address": ""})
+            if cam.get("name"):
+                source["name"] = cam["name"]
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {"sources": self.sources}, 5)
@@ -57,9 +65,13 @@ class AlarmHub:
     @callback
     def _async_alarm(self, alarm: Alarm) -> None:
         """Called for every alarm received."""
-        key = alarm.key
-        source = self.sources.get(key)
+        key = match_source(alarm, self.sources)
+        source = self.sources.get(key) if key else None
         if source is None:
+            key = alarm.key
+            if not self.auto_add:
+                _LOGGER.debug("Alarm from %s (%s) ignored: not added, and automatic adding is off", key, alarm.address)
+                return
             if len(self.sources) >= MAX_SOURCES:
                 if not self._warned_full:
                     self._warned_full = True

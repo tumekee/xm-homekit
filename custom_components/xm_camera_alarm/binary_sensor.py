@@ -53,9 +53,11 @@ class AlarmMotionSensor(BinarySensorEntity):
         self._cancel_off: CALLBACK_TYPE | None = None
         self._attr_is_on = False
         self._attr_unique_id = f"{DOMAIN}_{key}"
-        name = f"Camera alarm {self._device_id}"
-        if self._channel is not None:
-            name += f" channel {self._channel}"
+        name = source.get("name")
+        if not name:
+            name = f"Camera alarm {self._device_id}"
+            if self._channel is not None:
+                name += f" channel {self._channel}"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, key)}, name=name, model="Alarm push source")
 
     @property
