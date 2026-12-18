@@ -1,0 +1,13 @@
+{
+  "domain": "xm_camera_alarm",
+  "name": "Chinese Camera Alarms",
+  "codeowners": ["@tumekee"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/tumekee/xm-homekit/blob/main/custom_components/xm_camera_alarm/README.md",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/tumekee/xm-homekit/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

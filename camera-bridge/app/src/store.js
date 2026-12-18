@@ -32,6 +32,20 @@ export function parsePresets(v, err) {
   });
 }
 
+/** Motion triggers: Home Assistant entity ids, as a list or as text separated by commas, spaces or lines. */
+export function parseTriggers(v, err) {
+  const items = Array.isArray(v) ? v : String(v ?? "").split(/[\s,]+/);
+  const out = [];
+  for (const it of items) {
+    const id = String(it ?? "").trim().toLowerCase();
+    if (!id) continue;
+    if (!/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id) || id.length > 200) err(`Motion trigger "${String(it).slice(0, 60)}" must look like binary_sensor.front_motion`);
+    if (!out.includes(id)) out.push(id);
+  }
+  if (out.length > 16) err("At most 16 motion triggers.");
+  return out;
+}
+
 /** Optional pan/tilt/zoom settings: how to log in to the camera or NVR, and what to show in the Home app. */
 export function validatePtz(raw, err) {
   if (!raw || typeof raw !== "object") return null;
@@ -77,11 +91,13 @@ export function validateCamera(raw, existing = []) {
   const live_url = str(raw.live_url);
   if (live_url && !/^rtsps?:\/\/\S+$/i.test(live_url)) err("Live stream address must start with rtsp://");
 
+  // Only kept from versions before 0.10, until the alarm integration's sensor for it is found.
   const alarm_id = str(raw.alarm_id);
   if (alarm_id.length > 100) err("Alarm ID is too long.");
 
-  const ha_entity = str(raw.ha_entity);
-  if (ha_entity && !/^[a-z_]+\.[a-z0-9_]+$/.test(ha_entity)) err("Home Assistant sensor must look like binary_sensor.front_motion");
+  // `ha_entity` is the single sensor of versions before 0.10: it becomes the first trigger.
+  const given = Array.isArray(raw.motion_triggers) ? raw.motion_triggers : String(raw.motion_triggers ?? "").split(/[\s,]+/);
+  const motion_triggers = parseTriggers([...given, str(raw.ha_entity)], err);
 
   // Optional per-camera motion smoothing, whole seconds. Blank = use the app's defaults.
   const secs = {};
@@ -111,7 +127,7 @@ export function validateCamera(raw, existing = []) {
   const cam = { name, rtsp_url };
   if (ptz) cam.ptz = ptz;
   if (alarm_id) cam.alarm_id = alarm_id;
-  if (ha_entity) cam.ha_entity = ha_entity;
+  if (motion_triggers.length) cam.motion_triggers = motion_triggers;
   Object.assign(cam, secs);
   if (ha_name) cam.ha_name = ha_name;
   if (on(raw.fast_start)) cam.fast_start = true;

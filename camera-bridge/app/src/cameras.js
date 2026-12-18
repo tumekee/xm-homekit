@@ -1,6 +1,9 @@
 // Keeps the motion state of each configured camera and tells listeners when it changes.
 // The HomeKit side subscribes to "motion" events (camera, active).
 //
+// Motion can come from several sources at once (Home Assistant sensors, the picture, a test from the
+// web page); the raw signal is on while any of them is on.
+//
 // Cameras' alarms flicker (on, off, on, off), and a recording per flicker is useless, so the raw
 // signal is smoothed before it becomes HomeKit motion:
 //   hold  - motion stays on this long after the last "on" (merges flicker into one event)
@@ -16,12 +19,11 @@ export class CameraRegistry extends EventEmitter {
     this.log = log;
     this.defaults = defaults;
     this.cameras = [];
-    this.unknown = new Map(); // alarm id -> { id, from, count, last }
     cameras.forEach((c) => this.add(c));
   }
 
   add(cam) {
-    this.cameras.push({ ...cam, motion: false, lastAlarm: null, onSince: 0, offTimer: null, maxTimer: null, latched: false });
+    this.cameras.push({ ...cam, motion: false, lastAlarm: null, onSince: 0, offTimer: null, maxTimer: null, latched: false, sources: new Set() });
   }
 
   remove(name) {
@@ -35,8 +37,9 @@ export class CameraRegistry extends EventEmitter {
   update(name, cam) {
     const c = this.cameras.find((x) => x.name === name);
     if (!c) return;
-    for (const k of ["alarm_id", "ha_entity", "rtsp_url", "live_url", "pin", "hold_seconds", "min_seconds", "max_seconds", "video_motion", "fast_start", "motion_sensitivity", "ha_name"]) delete c[k];
+    for (const k of ["alarm_id", "ha_entity", "motion_triggers", "rtsp_url", "live_url", "pin", "hold_seconds", "min_seconds", "max_seconds", "video_motion", "fast_start", "motion_sensitivity", "ha_name"]) delete c[k];
     Object.assign(c, cam);
+    c.sources.clear(); // sources that still see motion report it again within moments
   }
 
   /** Settings in effect for one camera, in milliseconds. */
@@ -49,28 +52,19 @@ export class CameraRegistry extends EventEmitter {
     };
   }
 
-  /** Handle one alarm from the TCP listener. */
-  handleAlarm({ id, channel, status, event, from }) {
-    // A camera's alarm_id is either the device ("SERIAL") or one NVR channel ("SERIAL#2").
-    const key = channel === undefined ? id : `${id}#${channel}`;
-    const cam = this.cameras.find((c) => c.alarm_id && (c.alarm_id === key || c.alarm_id === id));
-    if (!cam) {
-      const u = this.unknown.get(key);
-      this.unknown.set(key, { id: key, from, count: (u?.count ?? 0) + 1, last: Date.now() });
-      if (!u) this.log("info", `alarm from unconfigured device "${key}" (${from}); add alarm_id: ${key} to a camera to use it`);
-      return;
-    }
-    cam.lastAlarm = Date.now();
-    this.setMotion(cam.name, status === "Start", event);
-  }
-
   /**
-   * Feed the raw on/off signal for a camera. `level: true` means the source reports its state over and
-   * over (like a polled sensor) rather than sending events, so after a forced cut it waits for "off".
+   * Feed one source's raw on/off signal for a camera. `level: true` means the source reports its state
+   * over and over (like a sensor) rather than sending events, so after a forced cut it waits for "off".
+   * `source` names who is reporting; motion ends only when every source is off.
    */
-  setMotion(name, raw, reason = "", { level = false } = {}) {
+  setMotion(name, raw, reason = "", { level = false, source = "event" } = {}) {
     const cam = this.cameras.find((c) => c.name === name);
     if (!cam) return;
+    if (raw) cam.sources.add(source);
+    else {
+      cam.sources.delete(source);
+      if (cam.sources.size) return; // another source still sees motion
+    }
     const s = this.smoothing(cam);
 
     if (raw) {
@@ -107,6 +101,7 @@ export class CameraRegistry extends EventEmitter {
     }
     if (cam.motion === active) return;
     cam.motion = active;
+    if (active) cam.lastAlarm = Date.now();
     this.log("info", `${cam.name}: motion ${active ? "START" : "stop"}${reason ? ` (${reason})` : ""}`);
     this.emit("motion", cam, active);
   }

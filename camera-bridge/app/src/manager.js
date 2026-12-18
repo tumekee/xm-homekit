@@ -7,7 +7,7 @@ export class CameraManager {
    * makeHomeKit(camera, source) must return { publish, setMotion, shutdown, destroy, status }.
    * makeSource(camera) may return a started-on-demand source (fast start / picture motion) or null.
    */
-  constructor({ store, registry, makeHomeKit, makeSource = () => null, makePtz = () => null, log, seed = [], onAdded = () => {}, onUpdated = () => {}, onRemoved = () => {} }) {
+  constructor({ store, registry, makeHomeKit, makeSource = () => null, makePtz = () => null, triggerInfo = () => null, log, seed = [], onAdded = () => {}, onUpdated = () => {}, onRemoved = () => {} }) {
     this.makePtz = makePtz; // makePtz(camera) returns pan/tilt/zoom control (see ptz.js) or null
     this.ptzs = new Map();
     this.onUpdated = onUpdated;
@@ -19,7 +19,17 @@ export class CameraManager {
     this.makeSource = makeSource;
     this.sources = new Map();
     this.log = log;
+    this.triggerInfo = triggerInfo; // triggerInfo(entity id) returns { name, state } or null (see ha-motion.js)
     this.cameras = store.load(seed);
+    // Versions before 0.10 had one "Home Assistant motion sensor" per camera: it becomes a motion trigger.
+    let converted = false;
+    for (const cam of this.cameras) {
+      if (!cam.ha_entity) continue;
+      cam.motion_triggers = [...new Set([...(cam.motion_triggers ?? []), cam.ha_entity])];
+      delete cam.ha_entity;
+      converted = true;
+    }
+    if (converted) store.save(this.cameras);
     this.hk = new Map();
     registry.on("motion", (cam, active) => this.hk.get(cam.name)?.setMotion(active));
   }
@@ -91,7 +101,7 @@ export class CameraManager {
     };
     if (patch && "alarm_id" in patch && !patch.alarm_id) delete merged.alarm_id;
     if (patch && "pin" in patch && !patch.pin) delete merged.pin;
-    if (patch && "ha_entity" in patch && !patch.ha_entity) delete merged.ha_entity;
+    if (patch && "motion_triggers" in patch && !String(patch.motion_triggers ?? "").trim()) delete merged.motion_triggers;
     if (patch && "ha_name" in patch && !patch.ha_name) delete merged.ha_name;
     for (const k of ["hold_seconds", "min_seconds", "max_seconds", "motion_sensitivity"]) {
       if (patch && k in patch && (patch[k] === "" || patch[k] === null)) delete merged[k]; // blank = back to the default
@@ -136,6 +146,21 @@ export class CameraManager {
     this.onRemoved(name);
   }
 
+  /**
+   * A camera saved with an old Alarm ID: the alarm integration now has sensor(s) for that ID, so they
+   * become motion triggers and the Alarm ID is dropped. HomeKit is not restarted for this.
+   */
+  adoptAlarmSensors(name, entityIds) {
+    const cam = this.#find(name);
+    if (!cam.alarm_id) return;
+    const was = cam.alarm_id;
+    cam.motion_triggers = [...new Set([...(cam.motion_triggers ?? []), ...entityIds])].slice(0, 16);
+    delete cam.alarm_id;
+    this.store.save(this.cameras);
+    this.registry.update(name, cam);
+    this.log("info", `${name}: Alarm ID ${was} is now motion trigger ${entityIds.join(", ")}`);
+  }
+
   /** The name a camera has on the Home Assistant dashboard: its own setting, else the camera's name. */
   displayName(name) {
     const cam = this.#find(name);
@@ -169,8 +194,9 @@ export class CameraManager {
     const st = this.hk.get(cam.name)?.status?.() ?? {};
     return {
       name: cam.name,
-      alarm_id: cam.alarm_id ?? "",
-      ha_entity: cam.ha_entity ?? "",
+      alarm_id: cam.alarm_id ?? "", // only set while an old Alarm ID still waits for its sensor
+      motion_triggers: cam.motion_triggers ?? [],
+      triggers: (cam.motion_triggers ?? []).map((id) => ({ id, ...(this.triggerInfo(id) ?? { name: "", state: "not found" }) })),
       ha_name: cam.ha_name ?? "",
       hold_seconds: cam.hold_seconds ?? "",
       min_seconds: cam.min_seconds ?? "",
@@ -198,7 +224,6 @@ export class CameraManager {
   state() {
     return {
       cameras: this.cameras.map((c) => this.#view(c)),
-      unknownAlarms: [...this.registry.unknown.values()].sort((a, b) => b.last - a.last),
     };
   }
 }

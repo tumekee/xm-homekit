@@ -4,10 +4,10 @@ import { CameraRegistry } from "../src/cameras.js";
 import { validateCamera } from "../src/store.js";
 
 function setup(defaults, cam = {}) {
-  const reg = new CameraRegistry([{ name: "C", alarm_id: "A", ...cam }], () => {}, defaults);
+  const reg = new CameraRegistry([{ name: "C", ...cam }], () => {}, defaults);
   const events = [];
   reg.on("motion", (_c, on) => events.push(on));
-  const alarm = (status) => reg.handleAlarm({ id: "A", status, event: "VideoMotion", from: "x" });
+  const alarm = (status) => reg.setMotion("C", status === "Start", "VideoMotion");
   return { reg, events, alarm };
 }
 

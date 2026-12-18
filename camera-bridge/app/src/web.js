@@ -28,7 +28,7 @@ function readJson(req) {
   });
 }
 
-export function createWebServer({ manager, port, host = "127.0.0.1", allow = null, info, logs, log, ffmpegPath = "ffmpeg", addToHomeAssistant = async () => { throw new Error("Not available."); } }) {
+export function createWebServer({ manager, port, host = "127.0.0.1", allow = null, info, logs, log, ffmpegPath = "ffmpeg", addToHomeAssistant = async () => { throw new Error("Not available."); }, sensors = () => [] }) {
   const warned = new Set();
   const send = (res, code, body, type = "application/json") => {
     res.writeHead(code, {
@@ -55,6 +55,8 @@ export function createWebServer({ manager, port, host = "127.0.0.1", allow = nul
       if (req.method === "GET" && path === "/api/state") {
         return send(res, 200, { ...manager.state(), info: info(), logs: logs() });
       }
+      // Home Assistant sensors to offer as motion triggers in the camera form.
+      if (req.method === "GET" && path === "/api/sensors") return send(res, 200, { sensors: sensors() });
       const watch = req.method === "GET" && path.match(/^\/api\/cameras\/([^/]+)\/stream\.mjpg$/);
       if (watch) {
         const name = decodeURIComponent(watch[1]);

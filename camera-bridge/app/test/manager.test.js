@@ -31,7 +31,7 @@ test("validation", () => {
   assert.throws(() => validateCamera({ name: "A", rtsp_url: "http://x" }), /rtsp/);
   assert.throws(() => validateCamera({ name: "A", rtsp_url: URL1, pin: "111-11-111" }), /Pairing/);
   assert.throws(() => validateCamera({ name: "a", rtsp_url: URL1 }, ["A"]), /already/);
-  assert.deepEqual(validateCamera({ name: " A ", rtsp_url: URL1, alarm_id: "" }), { name: "A", rtsp_url: URL1 });
+  assert.deepEqual(validateCamera({ name: " A ", rtsp_url: URL1, alarm_id: "", motion_triggers: "" }), { name: "A", rtsp_url: URL1 });
 });
 
 test("urls are masked in what the page sees", () => {
@@ -41,19 +41,21 @@ test("urls are masked in what the page sees", () => {
 
 test("add, motion, edit, remove: HomeKit follows and everything is saved", async () => {
   const { dir, events, registry, manager } = setup();
-  manager.add({ name: "Front", alarm_id: "AAA", rtsp_url: URL1 });
+  manager.add({ name: "Front", motion_triggers: ["binary_sensor.aaa"], rtsp_url: URL1 });
   assert.deepEqual(events.at(-1), ["publish", "Front"]);
   assert.throws(() => manager.add({ name: "front", rtsp_url: URL1 }), /already/);
 
-  registry.handleAlarm({ id: "AAA", status: "Start", event: "x", from: "1.1.1.1" });
+  registry.setMotion("Front", true, "x");
   assert.deepEqual(events.at(-1), ["motion", "Front", true]);
   assert.equal(manager.state().cameras[0].motion, true);
   assert.ok(!JSON.stringify(manager.state()).includes("SECRET99"));
 
-  await manager.update("Front", { alarm_id: "BBB", rtsp_url: "", pin: "" });
+  await manager.update("Front", { motion_triggers: "binary_sensor.bbb, binary_sensor.ccc", rtsp_url: "", pin: "" });
   assert.deepEqual(events.slice(-2), [["shutdown", "Front"], ["publish", "Front"]]);
-  registry.handleAlarm({ id: "AAA", status: "Stop", event: "x", from: "1.1.1.1" }); // old id no longer matches
-  assert.equal(registry.unknown.has("AAA"), true);
+  assert.deepEqual(manager.state().cameras[0].motion_triggers, ["binary_sensor.bbb", "binary_sensor.ccc"]);
+  assert.deepEqual(registry.cameras[0].motion_triggers, ["binary_sensor.bbb", "binary_sensor.ccc"]);
+  await manager.update("Front", { motion_triggers: [] });
+  assert.ok(!("motion_triggers" in manager.cameras[0]), "an empty list removes the triggers");
   assert.equal(manager.cameras[0].rtsp_url, URL1, "blank address keeps the old one");
 
   assert.ok(existsSync(join(dir, "cameras.json")));

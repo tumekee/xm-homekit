@@ -1,12 +1,16 @@
 # Camera HomeKit Bridge
 
 Puts IP cameras into Apple Home with live view and **HomeKit Secure Video** recording.
-Motion comes straight from the camera's own alarm push, so Node-RED, MQTT and Scrypted are not needed.
+Each camera is triggered by the Home Assistant sensors you choose, or by its own picture. Node-RED, MQTT and Scrypted are not needed.
 
 ## How it works
 
-- The camera sends an alarm (JSON over TCP) to this add-on on port `alarm_port`.
-- The add-on turns that into the HomeKit motion sensor. Your Home hub then records a clip to iCloud.
+- Each camera has a list of **motion triggers**: Home Assistant sensors. Motion is on while any of them is on.
+- A Chinese (Xiongmai-style) camera's own alarm push is received by the separate **Chinese Camera Alarms** integration
+  (in this repository under `custom_components/xm_camera_alarm`), which turns it into an ordinary motion sensor.
+  Pick that sensor as a trigger. This add-on no longer listens for alarms itself.
+- Cameras with no sensor at all can use **Motion from the picture**, the built-in monitor (see below).
+- The add-on smooths the result and passes it to the HomeKit motion sensor. Your Home hub then records a clip to iCloud.
 - Live view and recording use ffmpeg. Video is passed through without re-encoding, so CPU use stays low.
 - Recording only runs while "Stream & Allow Recording" is switched on in the Home app.
 
@@ -19,7 +23,6 @@ Open **Cameras** in the Home Assistant sidebar. From there you can:
 - **watch live video** of any camera with the Watch button (lower quality than the Home app, only runs while open)
 - scan a **QR code** to add a camera to the Home app (shown until the camera has been added)
 - **test motion** to check the whole chain without walking in front of the camera
-- see alarms from devices that aren't set up yet, with their ID, and use one for a new camera
 - read the settings and the recent log
 
 Stream addresses are shown with the camera's credentials hidden. When editing, leaving an address blank keeps the saved one.
@@ -29,9 +32,8 @@ Cameras are saved in the add-on's data folder, not in the Configuration tab.
 
 | Option | Meaning |
 | --- | --- |
-| `alarm_port` | TCP port the cameras push alarms to (default 15002). |
 | `log_level` | `debug`, `info` or `warning`. |
-| `motion_hold` | Seconds motion stays on after the last alarm (default 10). Joins a flickering camera's on-off-on-off into one event. |
+| `motion_hold` | Seconds motion stays on after the triggers go off (default 10). Joins a flickering camera's on-off-on-off into one event. |
 | `motion_min` | Shortest motion event in seconds (default 5). |
 | `motion_max` | One motion event is cut after this many seconds (default 120). A lost "stop" can never leave motion stuck on. |
 | `dashboard_auto_add` | Default on. Adds each camera to Home Assistant for dashboards (see below). |
@@ -43,8 +45,7 @@ Each camera can override these three numbers on the Cameras page (Edit); leave a
 | Field | Meaning |
 | --- | --- |
 | Name | Shown in the Home app. Cannot be changed later (it is the HomeKit identity). |
-| Alarm ID | The ID the camera reports in its alarm (serial, IP or device name). For one channel of an NVR use `SERIAL#channel`. |
-| Home Assistant motion sensor | For cameras that send no alarm (e.g. Axis): an entity such as `binary_sensor.front_motion`. Motion is on while it is `on` or `Detected`. |
+| Motion triggers | Any number of Home Assistant sensors (up to 16), such as `binary_sensor.front_motion`. Pick from the list or type the entity ID. Motion is on while any of them is `on`. Changes arrive at once (no polling). A sensor that is unavailable counts as off. |
 | Main stream address | `rtsp://…` used for recording. |
 | Live view stream address | Optional lighter stream for live view. |
 | Name on the Home Assistant dashboard | Optional. Blank = the camera's name. |
@@ -55,7 +56,7 @@ Each camera can override these three numbers on the Cameras page (Edit); leave a
 Two optional boxes under **Picture options** in the camera's Edit form. Both use one always-on connection to the camera's live stream.
 
 - **Fast start** keeps the newest keyframe of the video. A live view in the Home app, and the picture on its tile, then start at once instead of waiting for the camera's next keyframe (this matters for cameras that send a keyframe only every few seconds). Live view started this way has **video only, no sound**. If the stored picture is missing or older than 4 seconds, the live view falls back to connecting to the camera directly.
-- **Motion from the picture** watches the video for movement, for cameras that send no alarm at all. **Sensitivity** 1 to 10 (default 5): higher notices smaller movement and gives more false alarms. A change of the whole picture (lights on, night vision switching) is ignored. The result goes through the same hold, minimum and maximum smoothing as any other motion.
+- **Motion from the picture** is the built-in monitor: it watches the video for movement, for cameras that have no motion sensor at all. It can be combined with motion triggers; motion is then on while either sees something. **Sensitivity** 1 to 10 (default 5): higher notices smaller movement and gives more false alarms. A change of the whole picture (lights on, night vision switching) is ignored. The result goes through the same hold, minimum and maximum smoothing as any other motion.
 
 The always-on connection decodes the video at a low rate; for cameras with a very large picture, point the **live view stream address** at a lighter stream.
 
@@ -81,9 +82,10 @@ In Home Assistant the camera is named after the camera here. To show a different
 
 ## Setting up a camera
 
-1. Make sure nothing else is listening on the alarm port (stop Node-RED's alarm flow first).
-2. Point the camera's alarm server at Home Assistant and the alarm port.
-3. On the Cameras page, press **Add camera**. If you don't know the Alarm ID yet, leave it empty, trigger motion, then use the ID shown under "Unrecognised alarms".
+1. For a Chinese camera: install the **Chinese Camera Alarms** integration, point the camera's alarm server at Home Assistant
+   and the integration's port (default 15002), and trigger motion once so its sensor appears.
+2. On the Cameras page, press **Add camera**.
+3. Under **Motion triggers**, add the camera's sensor (and any others, such as a doorbell or a PIR). Or tick **Motion from the picture**.
 4. In the Home app: **Add Accessory → More options**, pick the camera, enter the pairing code.
 5. Open the camera's settings in the Home app and turn on **Stream & Allow Recording**. This needs a Home hub and an iCloud+ plan.
 
@@ -93,4 +95,15 @@ Removing a camera forgets its pairing; remove it from the Home app too. Uninstal
 ## Notes
 
 - Stream addresses contain camera credentials, so they are kept in the add-on's data folder, not in this repository.
-- HomeKit has no pan/tilt/zoom for cameras, so PTZ stays outside this add-on.
+- While Home Assistant is restarting, the app cannot see its sensors, so motion triggers are off for that time. Motion from the picture keeps working.
+
+## Upgrading from 0.9
+
+Version 0.10 moves the alarm listener out of this add-on and into the Chinese Camera Alarms integration.
+
+1. Install the integration (see its README) and add it with the same port the cameras already send to (default 15002).
+   While the old add-on version still holds the port, the integration shows "cannot listen" and keeps retrying.
+2. Update this add-on. The port becomes free and the integration starts by itself within a minute or so.
+3. Each camera that had an **Alarm ID** switches over on its own: at the camera's next alarm the integration creates its sensor,
+   and the app adds that sensor to the camera's motion triggers (the Cameras page shows it waiting until then).
+   A camera that used a **Home Assistant motion sensor** keeps it as its first trigger.

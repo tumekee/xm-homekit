@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Chinese Camera Alarms",
+        "description": "Listens for the alarm push of Xiongmai-style cameras and recorders. Each camera, and each recorder channel, gets its own motion sensor the first time it sends an alarm.\n\nIn the camera's alarm server settings, enter this Home Assistant's address and the port below.",
+        "data": {
+          "port": "Port to listen on (TCP)",
+          "auto_off": "Switch a sensor off after this long without a new alarm"
+        },
+        "data_description": {
+          "port": "The cameras must be set to send to the same port. Default 15002.",
+          "auto_off": "Protects against a lost stop message. 0 = never switch off by itself."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This port is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Chinese Camera Alarms",
+        "data": {
+          "port": "Port to listen on (TCP)",
+          "auto_off": "Switch a sensor off after this long without a new alarm"
+        },
+        "data_description": {
+          "port": "The cameras must be set to send to the same port.",
+          "auto_off": "Protects against a lost stop message. 0 = never switch off by itself."
+        }
+      }
+    },
+    "error": {
+      "port_used": "Another entry of this integration already uses that port."
+    }
+  }
+}

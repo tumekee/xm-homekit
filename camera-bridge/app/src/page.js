@@ -42,9 +42,8 @@ export const PAGE = `<!doctype html>
   <div class="row"><div class="grow"><h1>Cameras in Apple Home</h1><p class="sub" id="sub">Loading…</p></div>
   <button class="primary" id="add">Add camera</button></div>
   <div id="cameras"></div>
-  <h2>Unrecognised alarms</h2><div class="card" id="unknown"></div>
   <h2>Settings</h2><div class="card"><dl id="info"></dl>
-    <p class="hint">Alarm port and log level are changed in the add-on's Configuration tab.</p></div>
+    <p class="hint">Log level and the default motion smoothing are changed in the add-on's Configuration tab. The camera alarm port is set in the Chinese Camera Alarms integration.</p></div>
   <h2>Log</h2><pre id="log"></pre>
 </main>
 <dialog id="viewer" style="width:min(1000px,96vw)">
@@ -76,21 +75,24 @@ export const PAGE = `<!doctype html>
 <dialog id="dlg"><form method="dialog" id="form">
   <div class="name" id="dlgTitle"></div>
   <label>Name (shown in the Home app)</label><input id="f_name" maxlength="60" required>
-  <label>Alarm ID</label><input id="f_alarm_id" placeholder="what the camera reports, e.g. its serial">
-  <div class="hint">Leave empty for now to find it: trigger motion and look under "Unrecognised alarms". For a camera behind an NVR use SERIAL#channel.</div>
-  <label>Or: Home Assistant motion sensor (for cameras that send no alarm, e.g. Axis)</label><input id="f_ha_entity" placeholder="binary_sensor.front_motion">
+  <label>Motion triggers (Home Assistant sensors)</label>
+  <div id="trigList"></div>
+  <div class="row"><div class="grow"><input id="f_trigger" list="sensorList" placeholder="binary_sensor.front_motion" autocomplete="off"></div><button type="button" id="trigAdd">Add</button></div>
+  <datalist id="sensorList"></datalist>
+  <div class="hint">Motion is on while any of these is on. Pick from the list or type an entity ID. A Chinese camera's own alarm appears as a sensor from the Chinese Camera Alarms integration, the first time the camera sends one.</div>
+  <div class="hint" id="h_alarm"></div>
   <label>Main stream address (recording)</label><input id="f_rtsp_url" placeholder="rtsp://…">
   <div class="hint" id="h_rtsp"></div>
   <label>Live view stream address (optional, lighter)</label><input id="f_live_url" placeholder="rtsp://…">
   <label>Motion smoothing (optional, seconds; blank = app default <span id="dflt"></span>)</label>
   <div class="row">
-    <div class="grow"><input id="f_hold_seconds" type="number" min="0" max="600" placeholder="Hold"><div class="hint">Hold: stay on this long after the last alarm (joins flicker)</div></div>
+    <div class="grow"><input id="f_hold_seconds" type="number" min="0" max="600" placeholder="Hold"><div class="hint">Hold: stay on this long after the triggers go off (joins flicker)</div></div>
     <div class="grow"><input id="f_min_seconds" type="number" min="0" max="600" placeholder="Minimum"><div class="hint">Minimum: shortest motion event</div></div>
     <div class="grow"><input id="f_max_seconds" type="number" min="0" max="3600" placeholder="Maximum"><div class="hint">Maximum: cut one event after this long</div></div>
   </div>
   <label>Picture options (optional)</label>
   <label class="check"><input type="checkbox" id="f_fast_start"> Fast start: keep a connection open so live view and the Home app picture appear at once (video only, no sound)</label>
-  <label class="check"><input type="checkbox" id="f_video_motion"> Motion from the picture: for cameras that send no alarm (watches the video for movement)</label>
+  <label class="check"><input type="checkbox" id="f_video_motion"> Motion from the picture: built-in monitor for cameras with no motion sensor (watches the video for movement)</label>
   <div class="row"><div class="grow"><input id="f_motion_sensitivity" type="number" min="1" max="10" placeholder="Sensitivity 1-10 (default 5)"><div class="hint">Picture motion sensitivity: higher notices smaller movement, and false alarms rise too</div></div></div>
   <label>Name on the Home Assistant dashboard (optional; blank = the camera name)</label><input id="f_ha_name" maxlength="60" placeholder="e.g. Cat feeder">
   <label>Pan / tilt / zoom (optional, for a camera that moves)</label>
@@ -140,7 +142,8 @@ function render(s) {
         badge(c.paired ? "In Home app" : "Not added to Home yet", c.paired ? "ok" : "warn"),
         badge(c.recording ? "Recording on" : "Recording off", c.recording ? "ok" : ""),
         c.liveViews ? badge(c.liveViews + " watching", "ok") : null),
-      h("div", { class: "meta" }, (c.ha_entity ? "Motion from Home Assistant sensor: " + c.ha_entity : "Alarm ID: " + (c.alarm_id || "not set")) + "  ·  Last motion: " + ago(c.lastAlarm)),
+      h("div", { class: "meta" }, "Motion triggers: " + (c.triggers.length ? c.triggers.map((t) => (t.name || t.id) + " (" + t.state + ")").join(", ") : c.video_motion ? "the picture only" : "none") + "  ·  Last motion: " + ago(c.lastAlarm)),
+      c.alarm_id ? h("div", { class: "meta" }, "Waiting for the Chinese Camera Alarms integration to create a sensor for alarm ID " + c.alarm_id + " (it appears at the camera's next alarm).") : null,
       c.fast_start || c.video_motion ? h("div", { class: "meta" }, "Picture source: " + (c.source ? "connected" : "not connected") + (c.fast_start ? "  ·  fast start" : "") + (c.video_motion ? "  ·  motion from picture (sensitivity " + (c.motion_sensitivity || 5) + ")" : "")) : null,
       c.smoothing ? h("div", { class: "meta" }, "Motion smoothing: hold " + c.smoothing.hold + " s, minimum " + c.smoothing.min + " s, maximum " + c.smoothing.max + " s") : null,
       h("div", { class: "meta" }, "Stream: " + c.rtsp_url + (c.live_url ? "  ·  Live: " + c.live_url : "")),
@@ -154,13 +157,8 @@ function render(s) {
         h("button", { onclick: () => openForm(c) }, "Edit"),
         h("button", { class: "danger", onclick: () => remove(c) }, "Remove"))));
   }
-  const u = $("unknown"); u.replaceChildren();
-  if (!s.unknownAlarms.length) u.append(h("div", { class: "hint" }, "None. When a camera that isn't set up sends an alarm, its ID shows here."));
-  else u.append(h("table", {}, h("tr", {}, h("th", {}, "Alarm ID"), h("th", {}, "From"), h("th", {}, "Count"), h("th", {}, "Last"), h("th", {})),
-    s.unknownAlarms.map((a) => h("tr", {}, h("td", {}, a.id), h("td", {}, a.from), h("td", {}, a.count), h("td", {}, ago(a.last)),
-      h("td", {}, h("button", { onclick: () => openForm(null, a.id) }, "Use for new camera"))))));
   const i = s.info, dl = $("info"); dl.replaceChildren();
-  for (const [k, v] of [["Version", i.version], ["Motion smoothing (default)", i.smoothing ? "hold " + i.smoothing.hold + " s, minimum " + i.smoothing.min + " s, maximum " + i.smoothing.max + " s" : "-"], ["Alarm port", i.alarmPort], ["Log level", i.logLevel], ["ffmpeg", i.ffmpeg], ["Data folder", i.dataDir], ["Running for", Math.round(i.uptime / 60) + " min"]]) dl.append(h("dt", {}, k), h("dd", {}, String(v)));
+  for (const [k, v] of [["Version", i.version], ["Motion smoothing (default)", i.smoothing ? "hold " + i.smoothing.hold + " s, minimum " + i.smoothing.min + " s, maximum " + i.smoothing.max + " s" : "-"], ["Home Assistant sensors", i.haConnected ? "connected" : "not connected (motion triggers are off)"], ["Log level", i.logLevel], ["ffmpeg", i.ffmpeg], ["Data folder", i.dataDir], ["Running for", Math.round(i.uptime / 60) + " min"]]) dl.append(h("dt", {}, k), h("dd", {}, String(v)));
   const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   log.textContent = s.logs.join("\\n"); if (atEnd) log.scrollTop = log.scrollHeight;
 }
@@ -171,12 +169,43 @@ function remove(c) {
   if (confirm("Remove “" + c.name + "”?\\n\\nIt will also need removing from the Home app, and its HomeKit pairing is forgotten.")) act(() => api("DELETE", "api/cameras/" + encodeURIComponent(c.name)));
 }
 
-function openForm(cam, alarmId) {
+let triggers = []; // the motion triggers in the form being edited
+function renderTriggers() {
+  const box = $("trigList"); box.replaceChildren();
+  if (!triggers.length) box.append(h("div", { class: "hint" }, "None yet."));
+  triggers.forEach((id, i) => box.append(h("div", { class: "row", style: "margin:4px 0" },
+    h("span", { class: "grow" }, (sensorNames[id] ? sensorNames[id] + "  ·  " : "") + id),
+    h("button", { type: "button", onclick: () => { triggers.splice(i, 1); renderTriggers(); } }, "Remove"))));
+}
+let sensorNames = {};
+function addTrigger() {
+  const id = $("f_trigger").value.trim().toLowerCase();
+  if (!id) return true;
+  if (!/^[a-z0-9_]+[.][a-z0-9_]+$/.test(id)) { $("err").textContent = "A motion trigger must look like binary_sensor.front_motion"; return false; }
+  if (!triggers.includes(id)) triggers.push(id);
+  $("f_trigger").value = ""; $("err").textContent = ""; renderTriggers();
+  return true;
+}
+async function loadSensors() {
+  try {
+    const r = await api("GET", "api/sensors");
+    const list = $("sensorList"); list.replaceChildren();
+    sensorNames = {};
+    for (const s of r.sensors) {
+      sensorNames[s.id] = s.name;
+      list.append(h("option", { value: s.id }, (s.alarm ? "Camera alarm: " : "") + (s.name || s.id) + " (" + s.state + ")"));
+    }
+    renderTriggers();
+  } catch (e) { /* the list is only a convenience: typing an entity ID still works */ }
+}
+
+function openForm(cam) {
   editing = cam ? cam.name : null;
   $("dlgTitle").textContent = cam ? "Edit " + cam.name : "Add camera";
   $("f_name").value = cam ? cam.name : ""; $("f_name").readOnly = !!cam;
-  $("f_alarm_id").value = cam ? cam.alarm_id : alarmId || "";
-  $("f_ha_entity").value = cam ? cam.ha_entity : "";
+  triggers = cam ? cam.motion_triggers.slice() : [];
+  $("f_trigger").value = ""; renderTriggers(); loadSensors();
+  $("h_alarm").textContent = cam && cam.alarm_id ? "This camera still has the old alarm ID " + cam.alarm_id + ". Its sensor is added here by itself once the Chinese Camera Alarms integration has seen an alarm from it." : "";
   for (const k of ["hold", "min", "max"]) $("f_" + k + "_seconds").value = cam ? cam[k + "_seconds"] : "";
   $("f_ha_name").value = cam ? cam.ha_name : "";
   $("f_fast_start").checked = !!(cam && cam.fast_start);
@@ -304,9 +333,12 @@ $("vClose").onclick = stopWatching;
 $("viewer").addEventListener("cancel", () => { ptzCall({ action: "stop" }); ptzCam = null; stopViewer(); });
 $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
+$("trigAdd").onclick = addTrigger;
+$("f_trigger").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addTrigger(); } });
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const body = { name: $("f_name").value, alarm_id: $("f_alarm_id").value, ha_entity: $("f_ha_entity").value, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, ha_name: $("f_ha_name").value, fast_start: $("f_fast_start").checked, video_motion: $("f_video_motion").checked, motion_sensitivity: $("f_motion_sensitivity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value,
+  if (!addTrigger()) return; // an entity ID typed but not yet added still counts
+  const body = { name: $("f_name").value, motion_triggers: triggers, hold_seconds: $("f_hold_seconds").value, min_seconds: $("f_min_seconds").value, max_seconds: $("f_max_seconds").value, ha_name: $("f_ha_name").value, fast_start: $("f_fast_start").checked, video_motion: $("f_video_motion").checked, motion_sensitivity: $("f_motion_sensitivity").value, rtsp_url: $("f_rtsp_url").value, live_url: $("f_live_url").value, pin: $("f_pin").value,
     ptz: $("f_ptz_host").value.trim() ? { host: $("f_ptz_host").value, channel: $("f_ptz_channel").value, user: $("f_ptz_user").value, password: $("f_ptz_password").value, presets: $("f_ptz_presets").value, buttons: $("f_ptz_buttons").checked, tilt: $("f_ptz_tilt").checked } : null };
   $("save").disabled = true;
   try {
