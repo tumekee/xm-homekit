@@ -45,7 +45,7 @@ Each camera can override these three numbers on the Cameras page (Edit); leave a
 | Field | Meaning |
 | --- | --- |
 | Name | Shown in the Home app. Cannot be changed later (it is the HomeKit identity). |
-| Motion triggers | Any number of Home Assistant sensors (up to 16), such as `binary_sensor.front_motion`. Pick from the list or type the entity ID. Motion is on while any of them is `on`. Changes arrive at once (no polling). A sensor that is unavailable counts as off. |
+| Motion triggers | Any number of Home Assistant sensors (up to 16), such as `binary_sensor.front_motion`. Choose them from the dropdown (camera alarms are listed first), or type an entity ID that is not in the list. Motion is on while any of them is `on`. Changes arrive at once (no polling). A sensor that is unavailable counts as off. |
 | Main stream address | `rtsp://…` used for recording. |
 | Live view stream address | Optional lighter stream for live view. |
 | Name on the Home Assistant dashboard | Optional. Blank = the camera's name. |

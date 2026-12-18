@@ -27,7 +27,7 @@ export const PAGE = `<!doctype html>
   dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); width: min(520px, 94vw); padding: 18px; }
   dialog::backdrop { background: rgba(0,0,0,.45); }
   label { display:block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
-  input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  input, select { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
   label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: normal; margin-top: 6px; }
   label.check input { width: auto; margin-top: 3px; }
@@ -77,9 +77,9 @@ export const PAGE = `<!doctype html>
   <label>Name (shown in the Home app)</label><input id="f_name" maxlength="60" required>
   <label>Motion triggers (Home Assistant sensors)</label>
   <div id="trigList"></div>
-  <div class="row"><div class="grow"><input id="f_trigger" list="sensorList" placeholder="binary_sensor.front_motion" autocomplete="off"></div><button type="button" id="trigAdd">Add</button></div>
-  <datalist id="sensorList"></datalist>
-  <div class="hint">Motion is on while any of these is on. Pick from the list or type an entity ID. A Chinese camera's own alarm appears as a sensor from the Chinese Camera Alarms integration, the first time the camera sends one.</div>
+  <select id="f_pick" style="margin-top:6px"><option value="">Add a sensor from Home Assistant…</option></select>
+  <div class="hint" id="h_pick">Choosing one adds it. Motion is on while any trigger is on. A Chinese camera's own alarm is listed under Camera alarms once the camera has sent one (or after you add it by hand in the Chinese Camera Alarms integration).</div>
+  <div class="row" style="margin-top:6px"><div class="grow"><input id="f_trigger" placeholder="Not in the list? Type its entity ID, e.g. input_boolean.record" autocomplete="off"></div><button type="button" id="trigAdd">Add</button></div>
   <div class="hint" id="h_alarm"></div>
   <label>Main stream address (recording)</label><input id="f_rtsp_url" placeholder="rtsp://…">
   <div class="hint" id="h_rtsp"></div>
@@ -176,8 +176,22 @@ function renderTriggers() {
   triggers.forEach((id, i) => box.append(h("div", { class: "row", style: "margin:4px 0" },
     h("span", { class: "grow" }, (sensorNames[id] ? sensorNames[id] + "  ·  " : "") + id),
     h("button", { type: "button", onclick: () => { triggers.splice(i, 1); renderTriggers(); } }, "Remove"))));
+  renderPicker();
 }
 let sensorNames = {};
+let sensors = []; // Home Assistant's binary sensors, for the dropdown
+function renderPicker() {
+  const pick = $("f_pick");
+  pick.replaceChildren(h("option", { value: "" }, sensors.length ? "Add a sensor from Home Assistant…" : "No sensors found in Home Assistant"));
+  const left = sensors.filter((s) => !triggers.includes(s.id)); // ones already added are not offered again
+  for (const [label, list] of [["Camera alarms", left.filter((s) => s.alarm)], ["Other sensors", left.filter((s) => !s.alarm)]]) {
+    if (!list.length) continue;
+    const group = h("optgroup", { label });
+    for (const s of list) group.append(h("option", { value: s.id }, (s.name || s.id) + "  ·  " + s.id + "  (" + s.state + ")"));
+    pick.append(group);
+  }
+  pick.value = "";
+}
 function addTrigger() {
   const id = $("f_trigger").value.trim().toLowerCase();
   if (!id) return true;
@@ -189,14 +203,11 @@ function addTrigger() {
 async function loadSensors() {
   try {
     const r = await api("GET", "api/sensors");
-    const list = $("sensorList"); list.replaceChildren();
+    sensors = r.sensors;
     sensorNames = {};
-    for (const s of r.sensors) {
-      sensorNames[s.id] = s.name;
-      list.append(h("option", { value: s.id }, (s.alarm ? "Camera alarm: " : "") + (s.name || s.id) + " (" + s.state + ")"));
-    }
+    for (const s of sensors) sensorNames[s.id] = s.name;
     renderTriggers();
-  } catch (e) { /* the list is only a convenience: typing an entity ID still works */ }
+  } catch (e) { sensors = []; renderPicker(); $("h_pick").textContent = "Could not load the sensor list from Home Assistant (" + e.message + "). Type the entity ID below instead."; }
 }
 
 function openForm(cam) {
@@ -334,6 +345,7 @@ $("viewer").addEventListener("cancel", () => { ptzCall({ action: "stop" }); ptzC
 $("add").onclick = () => openForm(null);
 $("cancel").onclick = () => $("dlg").close();
 $("trigAdd").onclick = addTrigger;
+$("f_pick").addEventListener("change", () => { const id = $("f_pick").value; if (id && !triggers.includes(id)) triggers.push(id); $("err").textContent = ""; renderTriggers(); });
 $("f_trigger").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addTrigger(); } });
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();

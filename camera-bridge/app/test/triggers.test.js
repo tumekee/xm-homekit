@@ -245,6 +245,6 @@ test("web: the form's sensor list, and triggers travel through add and edit", as
 test("the page's script still parses and has the trigger controls, not the old alarm fields", () => {
   const script = PAGE.match(/<script>([\s\S]*)<\/script>/)[1];
   assert.doesNotThrow(() => new vm.Script(script));
-  for (const id of ["trigList", "f_trigger", "trigAdd", "sensorList", "h_alarm"]) assert.ok(PAGE.includes(`id="${id}"`), id);
+  for (const id of ["trigList", "f_pick", "f_trigger", "trigAdd", "h_alarm"]) assert.ok(PAGE.includes(`id="${id}"`), id);
   for (const old of ["f_alarm_id", "f_ha_entity", "unknownAlarms", "Unrecognised alarms"]) assert.ok(!PAGE.includes(old), old);
 });

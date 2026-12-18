@@ -1,5 +1,5 @@
 name: Camera HomeKit Bridge
-version: "0.10.0"
+version: "0.10.1"
 slug: camera_bridge
 description: Cameras in Apple Home with HomeKit Secure Video, triggered by any Home Assistant motion sensors or by the picture itself (no Node-RED, MQTT or Scrypted)
 url: https://github.com/tumekee/xm-homekit
